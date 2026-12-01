@@ -4,6 +4,8 @@ import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
 import { PasswordInput } from '@/features/auth'
+import { NETWORK_ERROR_MESSAGE } from '@/shared/lib/network-error'
+import { handleRequestFailure } from '@/shared/lib/session-expiry'
 import { Button } from '@/shared/ui'
 
 import { changeAccountPassword, updateAccountName } from './actions'
@@ -108,9 +110,16 @@ export function ChangeNameForm({
     setMessage('')
     setIsSubmitting(true)
 
-    const result = await updateAccountName({ name })
-
-    setIsSubmitting(false)
+    let result: Awaited<ReturnType<typeof updateAccountName>>
+    try {
+      result = await updateAccountName({ name })
+    } catch {
+      // A gone session leads to the login page; anything else is a network error.
+      await handleRequestFailure(() => setError(NETWORK_ERROR_MESSAGE))
+      return
+    } finally {
+      setIsSubmitting(false)
+    }
 
     if (!result.success) {
       setError(result.error)
@@ -164,13 +173,20 @@ export function ChangePasswordForm() {
 
     setIsSubmitting(true)
 
-    const result = await changeAccountPassword({
-      currentPassword,
-      newPassword,
-      confirmPassword,
-    })
-
-    setIsSubmitting(false)
+    let result: Awaited<ReturnType<typeof changeAccountPassword>>
+    try {
+      result = await changeAccountPassword({
+        currentPassword,
+        newPassword,
+        confirmPassword,
+      })
+    } catch {
+      // A gone session leads to the login page; anything else is a network error.
+      await handleRequestFailure(() => setError(NETWORK_ERROR_MESSAGE))
+      return
+    } finally {
+      setIsSubmitting(false)
+    }
 
     if (!result.success) {
       setError(result.error)

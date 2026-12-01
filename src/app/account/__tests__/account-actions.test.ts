@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs'
 
 const mockSignOut = jest.fn()
 const mockAuth = jest.fn()
+const mockAuthFresh = jest.fn()
 const mockUnstableUpdate = jest.fn()
 const mockKeepCurrentSession = jest.fn()
 const NEXT_VERSION = { sql: 'sessionVersion + 1' }
@@ -12,7 +13,7 @@ const mockSet = jest.fn(() => ({ where: mockUpdateWhere }))
 
 jest.mock('@/shared/auth', () => ({
   auth: (...args: unknown[]) => mockAuth(...args),
-  authFresh: (...args: unknown[]) => mockAuth(...args),
+  authFresh: (...args: unknown[]) => mockAuthFresh(...args),
   keepCurrentSessionAfterVersionBump: (...args: unknown[]) =>
     mockKeepCurrentSession(...args),
   nextSessionVersion: () => NEXT_VERSION,
@@ -50,6 +51,7 @@ beforeAll(async () => {
 beforeEach(() => {
   jest.clearAllMocks()
   mockAuth.mockResolvedValue({ user: { id: 'user-1' } })
+  mockAuthFresh.mockResolvedValue({ user: { id: 'user-1' } })
   mockLimit.mockResolvedValue([{ password: currentHash }])
   mockUpdateWhere.mockResolvedValue(undefined)
 })
@@ -63,6 +65,11 @@ describe('signOutCurrentUser', () => {
 })
 
 describe('updateAccountName', () => {
+  beforeEach(() => {
+    // The name change uses the regular session check only.
+    mockAuthFresh.mockResolvedValue(null)
+  })
+
   it('saves a trimmed name and refreshes the session', async () => {
     await expect(updateAccountName({ name: '  Илья  ' })).resolves.toEqual({
       success: true,
@@ -103,6 +110,21 @@ describe('changeAccountPassword', () => {
     newPassword: 'new-password-2',
     confirmPassword: 'new-password-2',
   }
+
+  beforeEach(() => {
+    // Only the fresh session check may authorize a password change.
+    mockAuth.mockResolvedValue(null)
+  })
+
+  it('rejects calls without a fresh session', async () => {
+    mockAuthFresh.mockResolvedValueOnce(null)
+
+    await expect(changeAccountPassword(valid)).resolves.toEqual({
+      success: false,
+      error: 'Сессия истекла. Войдите снова.',
+    })
+    expect(mockSet).not.toHaveBeenCalled()
+  })
 
   it('stores a new bcrypt hash on success', async () => {
     await expect(changeAccountPassword(valid)).resolves.toEqual({

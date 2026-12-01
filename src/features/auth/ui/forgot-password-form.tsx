@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 
 import { requestPasswordReset } from '@/shared/api'
+import { NETWORK_ERROR_MESSAGE } from '@/shared/lib/network-error'
 
 export function ForgotPasswordForm() {
   const [email, setEmail] = useState('')
@@ -18,15 +19,19 @@ export function ForgotPasswordForm() {
     setError('')
     setIsSubmitting(true)
 
-    const result = await requestPasswordReset({ email })
+    try {
+      const result = await requestPasswordReset({ email })
 
-    if (result.success) {
-      setMessage(result.message)
-    } else {
-      setError(result.error)
+      if (result.success) {
+        setMessage(result.message)
+      } else {
+        setError(result.error)
+      }
+    } catch {
+      setError(NETWORK_ERROR_MESSAGE)
+    } finally {
+      setIsSubmitting(false)
     }
-
-    setIsSubmitting(false)
   }
 
   return (

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
 import { resetPassword } from '@/shared/api'
+import { NETWORK_ERROR_MESSAGE } from '@/shared/lib/network-error'
 
 import { PasswordInput } from './password-input'
 
@@ -31,7 +32,14 @@ export function ResetPasswordForm({ token }: ResetPasswordFormProps) {
 
     setIsSubmitting(true)
 
-    const result = await resetPassword({ token, password })
+    let result: Awaited<ReturnType<typeof resetPassword>>
+    try {
+      result = await resetPassword({ token, password })
+    } catch {
+      setError(NETWORK_ERROR_MESSAGE)
+      setIsSubmitting(false)
+      return
+    }
 
     if (!result.success) {
       setError(result.error)

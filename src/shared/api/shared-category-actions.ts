@@ -10,7 +10,7 @@ import {
 } from '@/shared/lib/category-update'
 import { assertCategoryNameLength } from '@/shared/lib/text-limits'
 
-import { assertCanUseSharedBudget } from './shared-budget-actions'
+import { assertCanUseSharedBudget } from './shared-budget-access'
 import { isUnsavedRecordId } from './unsaved-record'
 
 import type { SharedBudgetCategory } from '@/shared/types'
@@ -243,32 +243,4 @@ export async function archiveSharedBudgetCategory(id: string): Promise<void> {
     .update(sharedBudgetCategories)
     .set({ archivedAt: new Date() })
     .where(eq(sharedBudgetCategories.id, id))
-}
-
-export async function getSharedCategoryForExpense(
-  sharedBudgetId: string,
-  categoryId: string,
-  userId: string
-): Promise<{ name: string; emoji: string }> {
-  await assertCanUseSharedBudget(sharedBudgetId, userId)
-
-  const [category] = await db
-    .select({
-      name: sharedBudgetCategories.name,
-      emoji: sharedBudgetCategories.emoji,
-    })
-    .from(sharedBudgetCategories)
-    .where(
-      and(
-        eq(sharedBudgetCategories.id, categoryId),
-        eq(sharedBudgetCategories.sharedBudgetId, sharedBudgetId),
-        isNull(sharedBudgetCategories.archivedAt)
-      )
-    )
-
-  if (!category) {
-    throw new Error('Shared category not found')
-  }
-
-  return category
 }

@@ -5,6 +5,9 @@ import { useRouter } from 'next/navigation'
 import { signIn } from 'next-auth/react'
 import { useEffect, useState } from 'react'
 
+import { NETWORK_ERROR_MESSAGE } from '@/shared/lib/network-error'
+import { isServerReachable } from '@/shared/lib/server-reachable'
+
 import { PasswordInput } from './password-input'
 
 interface CredentialsSignInFormProps {
@@ -37,11 +40,26 @@ export function CredentialsSignInForm({
     setError('')
     setIsSubmitting(true)
 
-    const result = await signIn('credentials', {
-      email,
-      password,
-      redirect: false,
-    })
+    // next-auth's signIn navigates to its error page instead of rejecting when
+    // the server is unreachable, so check first.
+    if (!(await isServerReachable())) {
+      setError(NETWORK_ERROR_MESSAGE)
+      setIsSubmitting(false)
+      return
+    }
+
+    let result: Awaited<ReturnType<typeof signIn>>
+    try {
+      result = await signIn('credentials', {
+        email,
+        password,
+        redirect: false,
+      })
+    } catch {
+      setError(NETWORK_ERROR_MESSAGE)
+      setIsSubmitting(false)
+      return
+    }
 
     if (result?.error) {
       setError('Неверный email или пароль')

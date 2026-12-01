@@ -162,3 +162,65 @@ describe('updateSettings legacy allocation compatibility', () => {
     })
   })
 })
+
+describe('updateSettings field whitelist', () => {
+  const dbModule = jest.requireMock('@/shared/db') as {
+    db: { update: jest.Mock; transaction: jest.Mock }
+    __mocks: {
+      currentSettings: jest.Mock
+      legacyBuckets: jest.Mock
+      txUpdateSet: jest.Mock
+      directUpdateSet: jest.Mock
+    }
+  }
+  const extraKeys = {
+    id: 'forged-id',
+    userId: 'other-user',
+    createdAt: new Date('2000-01-01'),
+    unknownColumn: 'x',
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    dbModule.__mocks.currentSettings.mockResolvedValue([{ salary: 80_000 }])
+    dbModule.__mocks.legacyBuckets.mockResolvedValue([])
+    ;(auth as jest.Mock).mockResolvedValue({ user: { id: 'user-1' } })
+  })
+
+  it('drops non-whitelisted keys on the transaction branch', async () => {
+    await updateSettings({
+      salary: 100_000,
+      salaryDay: 5,
+      ...extraKeys,
+    } as unknown as Parameters<typeof updateSettings>[0])
+
+    expect(dbModule.__mocks.txUpdateSet).toHaveBeenCalledTimes(1)
+    expect(dbModule.__mocks.txUpdateSet).toHaveBeenCalledWith({
+      salary: 100_000,
+      salaryDay: 5,
+    })
+  })
+
+  it('drops non-whitelisted keys on the direct branch', async () => {
+    await updateSettings({
+      advanceDay: 20,
+      ...extraKeys,
+    } as unknown as Parameters<typeof updateSettings>[0])
+
+    expect(dbModule.__mocks.directUpdateSet).toHaveBeenCalledTimes(1)
+    expect(dbModule.__mocks.directUpdateSet).toHaveBeenCalledWith({
+      advanceDay: 20,
+    })
+  })
+
+  it('issues no update when only non-whitelisted keys are sent', async () => {
+    await expect(
+      updateSettings(
+        extraKeys as unknown as Parameters<typeof updateSettings>[0]
+      )
+    ).resolves.toBeUndefined()
+
+    expect(dbModule.db.update).not.toHaveBeenCalled()
+    expect(dbModule.db.transaction).not.toHaveBeenCalled()
+  })
+})

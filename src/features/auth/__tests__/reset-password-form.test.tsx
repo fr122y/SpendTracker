@@ -89,6 +89,32 @@ describe('ResetPasswordForm', () => {
     expect(mockPush).not.toHaveBeenCalled()
   })
 
+  it('shows a network error and re-enables submit when the reset rejects', async () => {
+    mockResetPassword.mockRejectedValueOnce(new Error('fetch failed'))
+
+    const user = userEvent.setup()
+    render(<ResetPasswordForm token="token-1" />)
+
+    await user.type(screen.getByPlaceholderText('Новый пароль'), 'password123')
+    await user.type(
+      screen.getByPlaceholderText('Повторите пароль'),
+      'password123'
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Сохранить новый пароль' })
+    )
+
+    expect(
+      await screen.findByText(
+        'Не удалось связаться с сервером. Проверьте соединение и попробуйте ещё раз.'
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Сохранить новый пароль' })
+    ).toBeEnabled()
+    expect(mockPush).not.toHaveBeenCalled()
+  })
+
   it('toggles new password visibility without clearing the value', async () => {
     const user = userEvent.setup()
     render(<ResetPasswordForm token="token-1" />)

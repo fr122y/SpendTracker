@@ -8,7 +8,7 @@ import {
   isProjectCashOperation,
   PROJECT_RETURN_EXCEEDS_CASH_ERROR,
 } from './project-helpers'
-import { assertCanManageSharedBudgetExpense } from './shared-budget-actions'
+import { assertCanManageSharedBudgetExpense } from './shared-budget-access'
 
 /**
  * `project_cash_negative` is returned instead of thrown so the client can show

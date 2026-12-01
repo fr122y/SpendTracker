@@ -33,8 +33,8 @@ import {
 import {
   assertCanManageSharedBudgetExpense,
   assertCanUseSharedBudget,
-} from './shared-budget-actions'
-import { getSharedCategoryForExpense } from './shared-category-actions'
+  getSharedCategoryForExpense,
+} from './shared-budget-access'
 import { isUnsavedRecordId } from './unsaved-record'
 
 import type { DeleteExpenseResult } from './expense-delete'

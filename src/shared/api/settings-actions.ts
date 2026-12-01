@@ -125,15 +125,22 @@ export interface UpdateSettingsInput extends Partial<Settings> {
   weeklyLimitWeekStart?: string
 }
 
+/**
+ * The only `user_settings` columns a client may write through
+ * `updateSettings`; anything else in the payload is ignored (no mass assignment).
+ */
+const UPDATABLE_SETTINGS_KEYS = ['salary', 'salaryDay', 'advanceDay'] as const
+type UpdatableSettingsKey = (typeof UPDATABLE_SETTINGS_KEYS)[number]
+
 export async function updateSettings(data: UpdateSettingsInput): Promise<void> {
   const userId = await getUserId()
-  const {
-    weeklyLimit: rawWeeklyLimit,
-    weeklyLimits,
-    weeklyLimitWeekStart,
-    ...settingsData
-  } = data
-  void weeklyLimits
+  const { weeklyLimit: rawWeeklyLimit, weeklyLimitWeekStart } = data
+  const settingsData: Partial<Pick<Settings, UpdatableSettingsKey>> = {}
+  for (const key of UPDATABLE_SETTINGS_KEYS) {
+    if (key in data) {
+      settingsData[key] = data[key]
+    }
+  }
   const weeklyLimit = normalizeMoneyAmount(rawWeeklyLimit)
   if (settingsData.salary !== undefined) {
     settingsData.salary = normalizeMoneyAmount(settingsData.salary)

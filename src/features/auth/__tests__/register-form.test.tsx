@@ -10,6 +10,12 @@ jest.mock('@/shared/api', () => ({
   registerUser: (...args: unknown[]) => mockRegisterUser(...args),
 }))
 
+const mockIsServerReachable = jest.fn()
+
+jest.mock('@/shared/lib/server-reachable', () => ({
+  isServerReachable: (...args: unknown[]) => mockIsServerReachable(...args),
+}))
+
 jest.mock('next-auth/react', () => ({
   signIn: (...args: unknown[]) => mockSignIn(...args),
 }))
@@ -28,6 +34,7 @@ describe('RegisterForm', () => {
     jest.clearAllMocks()
     mockRegisterUser.mockResolvedValue({ success: true })
     mockSignIn.mockResolvedValue({ ok: true })
+    mockIsServerReachable.mockResolvedValue(true)
   })
 
   it('renders all registration fields', () => {
@@ -140,6 +147,86 @@ describe('RegisterForm', () => {
     expect(
       await screen.findByText('Пользователь с таким email уже существует')
     ).toBeInTheDocument()
+  })
+
+  it('shows a network error and re-enables submit when registration rejects', async () => {
+    mockRegisterUser.mockRejectedValueOnce(new Error('fetch failed'))
+
+    const user = userEvent.setup()
+    render(<RegisterForm />)
+
+    await user.type(screen.getByPlaceholderText('Имя'), 'Тест')
+    await user.type(screen.getByPlaceholderText('Email'), 'test@example.com')
+    await user.type(screen.getByPlaceholderText('Пароль'), 'password123')
+    await user.type(
+      screen.getByPlaceholderText('Подтвердите пароль'),
+      'password123'
+    )
+    await user.click(screen.getByRole('button', { name: 'Зарегистрироваться' }))
+
+    expect(
+      await screen.findByText(
+        'Не удалось связаться с сервером. Проверьте соединение и попробуйте ещё раз.'
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Зарегистрироваться' })
+    ).toBeEnabled()
+    expect(mockSignIn).not.toHaveBeenCalled()
+  })
+
+  it('shows a network error and re-enables submit when auto sign-in rejects', async () => {
+    mockSignIn.mockRejectedValueOnce(new Error('fetch failed'))
+
+    const user = userEvent.setup()
+    render(<RegisterForm />)
+
+    await user.type(screen.getByPlaceholderText('Имя'), 'Тест')
+    await user.type(screen.getByPlaceholderText('Email'), 'test@example.com')
+    await user.type(screen.getByPlaceholderText('Пароль'), 'password123')
+    await user.type(
+      screen.getByPlaceholderText('Подтвердите пароль'),
+      'password123'
+    )
+    await user.click(screen.getByRole('button', { name: 'Зарегистрироваться' }))
+
+    expect(
+      await screen.findByText(
+        'Не удалось связаться с сервером. Проверьте соединение и попробуйте ещё раз.'
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Зарегистрироваться' })
+    ).toBeEnabled()
+    expect(mockReplace).not.toHaveBeenCalled()
+  })
+
+  it('shows a network error without calling signIn when the server is unreachable after registration', async () => {
+    mockIsServerReachable.mockResolvedValueOnce(false)
+
+    const user = userEvent.setup()
+    render(<RegisterForm />)
+
+    await user.type(screen.getByPlaceholderText('Имя'), 'Тест')
+    await user.type(screen.getByPlaceholderText('Email'), 'test@example.com')
+    await user.type(screen.getByPlaceholderText('Пароль'), 'password123')
+    await user.type(
+      screen.getByPlaceholderText('Подтвердите пароль'),
+      'password123'
+    )
+    await user.click(screen.getByRole('button', { name: 'Зарегистрироваться' }))
+
+    expect(
+      await screen.findByText(
+        'Не удалось связаться с сервером. Проверьте соединение и попробуйте ещё раз.'
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Зарегистрироваться' })
+    ).toBeEnabled()
+    expect(mockRegisterUser).toHaveBeenCalled()
+    expect(mockSignIn).not.toHaveBeenCalled()
+    expect(mockReplace).not.toHaveBeenCalled()
   })
 
   it('auto-signs in after successful registration', async () => {

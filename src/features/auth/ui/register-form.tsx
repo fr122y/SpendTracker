@@ -5,6 +5,8 @@ import { signIn } from 'next-auth/react'
 import { useState } from 'react'
 
 import { registerUser } from '@/shared/api'
+import { NETWORK_ERROR_MESSAGE } from '@/shared/lib/network-error'
+import { isServerReachable } from '@/shared/lib/server-reachable'
 
 import { PasswordInput } from './password-input'
 
@@ -37,11 +39,18 @@ export function RegisterForm({
 
     setIsSubmitting(true)
 
-    const result = await registerUser({
-      name,
-      email,
-      password,
-    })
+    let result: Awaited<ReturnType<typeof registerUser>>
+    try {
+      result = await registerUser({
+        name,
+        email,
+        password,
+      })
+    } catch {
+      setError(NETWORK_ERROR_MESSAGE)
+      setIsSubmitting(false)
+      return
+    }
 
     if (!result.success) {
       setError(result.error)
@@ -49,11 +58,26 @@ export function RegisterForm({
       return
     }
 
-    const signInResult = await signIn('credentials', {
-      email,
-      password,
-      redirect: false,
-    })
+    // next-auth's signIn navigates to its error page instead of rejecting when
+    // the server is unreachable, so check first.
+    if (!(await isServerReachable())) {
+      setError(NETWORK_ERROR_MESSAGE)
+      setIsSubmitting(false)
+      return
+    }
+
+    let signInResult: Awaited<ReturnType<typeof signIn>>
+    try {
+      signInResult = await signIn('credentials', {
+        email,
+        password,
+        redirect: false,
+      })
+    } catch {
+      setError(NETWORK_ERROR_MESSAGE)
+      setIsSubmitting(false)
+      return
+    }
 
     if (signInResult?.error) {
       setError('Аккаунт создан, но войти не удалось. Войдите вручную.')

@@ -52,6 +52,27 @@ describe('account email outbox cron route', () => {
     expect(mockProcessAccountEmailOutbox).not.toHaveBeenCalled()
   })
 
+  it('rejects a wrong cron secret', async () => {
+    const response = await GET({
+      headers: new Headers({ authorization: 'Bearer wrong' }),
+    } as Request)
+
+    expect(response.status).toBe(401)
+    expect(mockProcessAccountEmailOutbox).not.toHaveBeenCalled()
+  })
+
+  // An unset secret must not turn the literal "Bearer undefined" into a key.
+  it('rejects every request when CRON_SECRET is unset', async () => {
+    delete process.env.CRON_SECRET
+
+    const response = await GET({
+      headers: new Headers({ authorization: 'Bearer undefined' }),
+    } as Request)
+
+    expect(response.status).toBe(401)
+    expect(mockProcessAccountEmailOutbox).not.toHaveBeenCalled()
+  })
+
   it('processes the outbox with a valid cron secret', async () => {
     const response = await GET({
       headers: new Headers({ authorization: 'Bearer secret' }),

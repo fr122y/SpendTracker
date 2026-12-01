@@ -33,8 +33,11 @@ export default auth((req) => {
   }
 })
 
+// The cron route checks CRON_SECRET itself and has no session; app icons are
+// fetched without cookies. Icon names end in `$` so look-alike paths such as
+// `/icon.svgx` stay behind auth.
 export const config = {
   matcher: [
-    '/((?!api/auth|api/webhooks/resend|_next/static|_next/image|favicon.ico).*)',
+    '/((?!api/auth|api/webhooks/resend|api/cron/|_next/static|_next/image|favicon.ico|icon\\.svg$|apple-icon\\.png$).*)',
   ],
 }

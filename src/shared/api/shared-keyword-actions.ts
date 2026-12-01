@@ -10,7 +10,7 @@ import {
 } from '@/shared/db'
 import { normalizeKeywordPhrase } from '@/shared/lib/keyword-phrase'
 
-import { assertCanUseSharedBudget } from './shared-budget-actions'
+import { assertCanUseSharedBudget } from './shared-budget-access'
 import { isUnsavedRecordId } from './unsaved-record'
 
 import type { KeywordMatchType, SharedKeywordMapping } from '@/shared/types'

@@ -6,6 +6,12 @@ const mockSignIn = jest.fn()
 const mockReplace = jest.fn()
 const mockRefresh = jest.fn()
 
+const mockIsServerReachable = jest.fn()
+
+jest.mock('@/shared/lib/server-reachable', () => ({
+  isServerReachable: (...args: unknown[]) => mockIsServerReachable(...args),
+}))
+
 jest.mock('next-auth/react', () => ({
   signIn: (...args: unknown[]) => mockSignIn(...args),
 }))
@@ -22,6 +28,7 @@ import { CredentialsSignInForm } from '@/features/auth/ui/credentials-sign-in-fo
 describe('CredentialsSignInForm', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    mockIsServerReachable.mockResolvedValue(true)
   })
 
   it('renders email and password inputs', () => {
@@ -160,8 +167,75 @@ describe('CredentialsSignInForm', () => {
 
     expect(screen.getByRole('button', { name: 'Вход...' })).toBeDisabled()
 
+    // signIn starts after the reachability probe settles.
+    await waitFor(() => expect(mockSignIn).toHaveBeenCalled())
+    expect(screen.getByRole('button', { name: 'Вход...' })).toBeDisabled()
     resolveSignIn({ error: 'CredentialsSignin' })
     await screen.findByRole('button', { name: 'Войти' })
+  })
+
+  it('shows a network error and re-enables submit when sign-in rejects', async () => {
+    mockSignIn.mockRejectedValueOnce(new Error('fetch failed'))
+
+    const user = userEvent.setup()
+    render(<CredentialsSignInForm />)
+
+    await user.type(screen.getByPlaceholderText('Email'), 'test@example.com')
+    await user.type(screen.getByPlaceholderText('Пароль'), 'password123')
+    await user.click(screen.getByRole('button', { name: 'Войти' }))
+
+    expect(
+      await screen.findByText(
+        'Не удалось связаться с сервером. Проверьте соединение и попробуйте ещё раз.'
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Войти' })).toBeEnabled()
+    expect(mockReplace).not.toHaveBeenCalled()
+    expect(screen.getByPlaceholderText('Email')).toHaveValue('test@example.com')
+  })
+
+  it('shows a network error without calling signIn when the server is unreachable', async () => {
+    // next-auth's signIn navigates to its error page instead of rejecting
+    // when it cannot reach the server, so the form must not call it.
+    mockIsServerReachable.mockResolvedValueOnce(false)
+
+    const user = userEvent.setup()
+    render(<CredentialsSignInForm />)
+
+    await user.type(screen.getByPlaceholderText('Email'), 'test@example.com')
+    await user.type(screen.getByPlaceholderText('Пароль'), 'password123')
+    await user.click(screen.getByRole('button', { name: 'Войти' }))
+
+    expect(
+      await screen.findByText(
+        'Не удалось связаться с сервером. Проверьте соединение и попробуйте ещё раз.'
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Войти' })).toBeEnabled()
+    expect(mockSignIn).not.toHaveBeenCalled()
+    expect(mockReplace).not.toHaveBeenCalled()
+  })
+
+  it('keeps the wrong-credentials path when the server is reachable', async () => {
+    mockSignIn.mockResolvedValueOnce({ error: 'CredentialsSignin' })
+
+    const user = userEvent.setup()
+    render(<CredentialsSignInForm />)
+
+    await user.type(screen.getByPlaceholderText('Email'), 'test@example.com')
+    await user.type(screen.getByPlaceholderText('Пароль'), 'wrong')
+    await user.click(screen.getByRole('button', { name: 'Войти' }))
+
+    expect(
+      await screen.findByText('Неверный email или пароль')
+    ).toBeInTheDocument()
+    expect(mockIsServerReachable).toHaveBeenCalled()
+    expect(
+      screen.queryByText(
+        'Не удалось связаться с сервером. Проверьте соединение и попробуйте ещё раз.'
+      )
+    ).toBeNull()
+    expect(screen.getByRole('button', { name: 'Войти' })).toBeEnabled()
   })
 
   it('calls onSwitchToRegister when footer link clicked', async () => {
