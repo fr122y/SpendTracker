@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 
 import { clearPersistedFormDrafts } from '@/shared/lib/hooks/use-form-draft'
 import { NETWORK_ERROR_MESSAGE } from '@/shared/lib/network-error'
+import { markLeavingForLogin } from '@/shared/lib/session-expiry'
 import { Button } from '@/shared/ui'
 
 import { signOutCurrentUser, signOutCurrentUserFallback } from './actions'
@@ -52,7 +53,9 @@ export function SignOutButton({ failedBeforeHydration }: SignOutButtonProps) {
       return
     }
 
-    // The button stays disabled while the page is replaced.
+    // The button stays disabled while the page is replaced. The user chose to
+    // leave: no "Leave site?" prompt, which could cancel the reload.
+    markLeavingForLogin()
     clearPersistedFormDrafts()
     window.location.assign('/login')
   }
