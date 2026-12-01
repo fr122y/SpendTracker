@@ -6,6 +6,7 @@ import { signIn } from 'next-auth/react'
 import { useEffect, useState } from 'react'
 
 import { NETWORK_ERROR_MESSAGE } from '@/shared/lib/network-error'
+import { isServerReachable } from '@/shared/lib/server-reachable'
 
 import { PasswordInput } from './password-input'
 
@@ -38,6 +39,14 @@ export function CredentialsSignInForm({
 
     setError('')
     setIsSubmitting(true)
+
+    // next-auth's signIn navigates to its error page instead of rejecting when
+    // the server is unreachable, so check first.
+    if (!(await isServerReachable())) {
+      setError(NETWORK_ERROR_MESSAGE)
+      setIsSubmitting(false)
+      return
+    }
 
     let result: Awaited<ReturnType<typeof signIn>>
     try {
