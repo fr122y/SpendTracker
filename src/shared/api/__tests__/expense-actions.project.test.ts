@@ -10,12 +10,9 @@ jest.mock('drizzle-orm', () => ({
   or: jest.fn(() => ({})),
 }))
 
-jest.mock('../shared-budget-actions', () => ({
+jest.mock('../shared-budget-access', () => ({
   assertCanManageSharedBudgetExpense: jest.fn(),
   assertCanUseSharedBudget: jest.fn(),
-}))
-
-jest.mock('../shared-category-actions', () => ({
   getSharedCategoryForExpense: jest.fn(),
 }))
 

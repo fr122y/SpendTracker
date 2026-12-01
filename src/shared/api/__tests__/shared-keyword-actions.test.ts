@@ -8,7 +8,7 @@ jest.mock('drizzle-orm', () => ({
   isNull: jest.fn(() => ({})),
 }))
 
-jest.mock('../shared-budget-actions', () => ({
+jest.mock('../shared-budget-access', () => ({
   assertCanUseSharedBudget: jest.fn(),
 }))
 
@@ -77,7 +77,7 @@ jest.mock('@/shared/db', () => {
 
 import { auth } from '@/shared/auth'
 
-import { assertCanUseSharedBudget } from '../shared-budget-actions'
+import { assertCanUseSharedBudget } from '../shared-budget-access'
 import {
   deleteSharedKeywordMapping,
   getSharedKeywordMappings,

@@ -9,7 +9,7 @@ jest.mock('drizzle-orm', () => ({
   ne: jest.fn(() => ({})),
 }))
 
-jest.mock('../shared-budget-actions', () => ({
+jest.mock('../shared-budget-access', () => ({
   assertCanUseSharedBudget: jest.fn(),
 }))
 
@@ -67,12 +67,11 @@ jest.mock('@/shared/db', () => {
 
 import { auth } from '@/shared/auth'
 
-import { assertCanUseSharedBudget } from '../shared-budget-actions'
+import { assertCanUseSharedBudget } from '../shared-budget-access'
 import {
   addSharedBudgetCategory,
   archiveSharedBudgetCategory,
   getSharedBudgetCategories,
-  getSharedCategoryForExpense,
   updateSharedBudgetCategory,
 } from '../shared-category-actions'
 
@@ -291,28 +290,5 @@ describe('shared-category-actions', () => {
     expect(dbModule.__mocks.updateSet).toHaveBeenCalledWith({
       archivedAt: expect.any(Date),
     })
-  })
-
-  it('resolves category metadata for a shared expense', async () => {
-    dbModule.__mocks.selectWhere.mockResolvedValueOnce([
-      { name: 'Общие продукты', emoji: '🛒' },
-    ])
-
-    const result = await getSharedCategoryForExpense(
-      'shared-1',
-      'shared-category-1',
-      'user-1'
-    )
-
-    expect(assertCanUseSharedBudget).toHaveBeenCalledWith('shared-1', 'user-1')
-    expect(result).toEqual({ name: 'Общие продукты', emoji: '🛒' })
-  })
-
-  it('rejects missing, archived, or foreign shared categories for expenses', async () => {
-    dbModule.__mocks.selectWhere.mockResolvedValueOnce([])
-
-    await expect(
-      getSharedCategoryForExpense('shared-1', 'shared-category-2', 'user-1')
-    ).rejects.toThrow('Shared category not found')
   })
 })

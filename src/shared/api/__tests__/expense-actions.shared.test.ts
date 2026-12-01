@@ -10,12 +10,9 @@ jest.mock('drizzle-orm', () => ({
   or: jest.fn(() => ({})),
 }))
 
-jest.mock('../shared-budget-actions', () => ({
+jest.mock('../shared-budget-access', () => ({
   assertCanManageSharedBudgetExpense: jest.fn(),
   assertCanUseSharedBudget: jest.fn(),
-}))
-
-jest.mock('../shared-category-actions', () => ({
   getSharedCategoryForExpense: jest.fn(),
 }))
 
@@ -127,8 +124,8 @@ import { assertCanUsePocket } from '../pocket-helpers'
 import {
   assertCanManageSharedBudgetExpense,
   assertCanUseSharedBudget,
-} from '../shared-budget-actions'
-import { getSharedCategoryForExpense } from '../shared-category-actions'
+  getSharedCategoryForExpense,
+} from '../shared-budget-access'
 
 describe('expense-actions shared budget access', () => {
   const dbModule = jest.requireMock('@/shared/db') as {

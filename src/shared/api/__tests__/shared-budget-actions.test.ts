@@ -1,3 +1,5 @@
+jest.mock('server-only', () => ({}), { virtual: true })
+
 jest.mock('@/shared/auth', () => ({
   auth: jest.fn(),
 }))
@@ -7,6 +9,7 @@ jest.mock('drizzle-orm', () => ({
   asc: jest.fn(() => ({})),
   eq: jest.fn(() => ({})),
   inArray: jest.fn(() => ({})),
+  isNull: jest.fn(() => ({})),
 }))
 
 jest.mock('@/shared/db', () => {
@@ -97,6 +100,7 @@ jest.mock('@/shared/db', () => {
 
 import { auth } from '@/shared/auth'
 
+import { getSharedCategoryForExpense } from '../shared-budget-access'
 import {
   archiveSharedBudget,
   createSharedBudget,
@@ -267,4 +271,58 @@ describe('shared-budget-actions', () => {
       expect(db.insert).not.toHaveBeenCalled()
     }
   )
+})
+
+describe('shared-budget-access getSharedCategoryForExpense', () => {
+  const dbModule = jest.requireMock('@/shared/db') as {
+    __mocks: { selectWhere: jest.Mock }
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  it('resolves category metadata for a shared expense after membership check', async () => {
+    dbModule.__mocks.selectWhere
+      .mockResolvedValueOnce([{ role: 'member', archivedAt: null }])
+      .mockResolvedValueOnce([{ name: 'Общие продукты', emoji: '🛒' }])
+
+    const result = await getSharedCategoryForExpense(
+      'shared-1',
+      'shared-category-1',
+      'user-1'
+    )
+
+    expect(dbModule.__mocks.selectWhere).toHaveBeenCalledTimes(2)
+    expect(result).toEqual({ name: 'Общие продукты', emoji: '🛒' })
+  })
+
+  it('rejects non-members before reading the category', async () => {
+    dbModule.__mocks.selectWhere.mockResolvedValueOnce([])
+
+    await expect(
+      getSharedCategoryForExpense('shared-1', 'shared-category-1', 'user-2')
+    ).rejects.toThrow('Shared budget not found')
+    expect(dbModule.__mocks.selectWhere).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects archived shared budgets', async () => {
+    dbModule.__mocks.selectWhere.mockResolvedValueOnce([
+      { role: 'member', archivedAt: new Date('2026-06-15T00:00:00.000Z') },
+    ])
+
+    await expect(
+      getSharedCategoryForExpense('shared-1', 'shared-category-1', 'user-1')
+    ).rejects.toThrow('Shared budget is archived')
+  })
+
+  it('rejects missing, archived, or foreign shared categories for expenses', async () => {
+    dbModule.__mocks.selectWhere
+      .mockResolvedValueOnce([{ role: 'member', archivedAt: null }])
+      .mockResolvedValueOnce([])
+
+    await expect(
+      getSharedCategoryForExpense('shared-1', 'shared-category-2', 'user-1')
+    ).rejects.toThrow('Shared category not found')
+  })
 })

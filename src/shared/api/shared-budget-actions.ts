@@ -15,6 +15,7 @@ import {
 import { isValidWeeklyLimitAmount } from '@/shared/lib/finance-selectors'
 import { normalizeMoneyAmount } from '@/shared/lib/money-amount'
 
+import { requireActiveMembership, requireOwner } from './shared-budget-access'
 import { isUnsavedRecordId } from './unsaved-record'
 
 import type {
@@ -159,63 +160,6 @@ async function getSharedBudgetsForUser(
     members: membersByBudgetId.get(budget.id) ?? [],
     weeklyLimits: limitsByBudgetId.get(budget.id) ?? [],
   }))
-}
-
-async function requireMembership(
-  sharedBudgetId: string,
-  userId: string
-): Promise<{
-  role: SharedBudgetRole
-  archivedAt: Date | null
-}> {
-  const [membership] = await db
-    .select({
-      role: sharedBudgetMembers.role,
-      archivedAt: sharedBudgets.archivedAt,
-    })
-    .from(sharedBudgetMembers)
-    .innerJoin(
-      sharedBudgets,
-      eq(sharedBudgetMembers.sharedBudgetId, sharedBudgets.id)
-    )
-    .where(
-      and(
-        eq(sharedBudgetMembers.sharedBudgetId, sharedBudgetId),
-        eq(sharedBudgetMembers.userId, userId)
-      )
-    )
-
-  if (!membership) {
-    throw new Error('Shared budget not found')
-  }
-
-  return {
-    role: membership.role as SharedBudgetRole,
-    archivedAt: membership.archivedAt,
-  }
-}
-
-async function requireActiveMembership(
-  sharedBudgetId: string,
-  userId: string
-): Promise<{ role: SharedBudgetRole }> {
-  const membership = await requireMembership(sharedBudgetId, userId)
-
-  if (membership.archivedAt) {
-    throw new Error('Shared budget is archived')
-  }
-
-  return { role: membership.role }
-}
-
-async function requireOwner(sharedBudgetId: string, userId: string) {
-  const membership = await requireMembership(sharedBudgetId, userId)
-
-  if (membership.role !== 'owner') {
-    throw new Error('Only the shared budget owner can perform this action')
-  }
-
-  return membership
 }
 
 export async function getSharedBudgets(): Promise<SharedBudget[]> {
@@ -363,18 +307,4 @@ export async function setSharedWeeklyLimitForWeek(
       ],
       set: { amount },
     })
-}
-
-export async function assertCanUseSharedBudget(
-  sharedBudgetId: string,
-  userId: string
-): Promise<void> {
-  await requireActiveMembership(sharedBudgetId, userId)
-}
-
-export async function assertCanManageSharedBudgetExpense(
-  sharedBudgetId: string,
-  userId: string
-): Promise<void> {
-  await requireMembership(sharedBudgetId, userId)
 }
