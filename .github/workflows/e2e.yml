@@ -97,7 +97,10 @@ jobs:
       group: e2e-slot-${{ needs.slot.outputs.slot }}
       cancel-in-progress: false
       queue: max
-    runs-on: ubuntu-latest
+    # Pinned: `ubuntu-latest` moved to Ubuntu 26.04, which Playwright 1.58.1
+    # cannot install Chromium on. Return to `ubuntu-latest` after upgrading
+    # Playwright to a version that supports it.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       CI_SLOT: ${{ needs.slot.outputs.slot }}
