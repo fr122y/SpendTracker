@@ -93,4 +93,15 @@ describe('sign-out and the unsaved-changes guard', () => {
     expect(assign).not.toHaveBeenCalled()
     expect(dispatchBeforeUnload()).toBe(true)
   })
+
+  it('keeps the guard armed when the sign-out call is rejected (offline)', async () => {
+    mockSignOutCurrentUser.mockRejectedValue(new TypeError('Failed to fetch'))
+    renderWithDirtyDraft()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Выйти' }))
+
+    await screen.findByRole('alert')
+    expect(assign).not.toHaveBeenCalled()
+    expect(dispatchBeforeUnload()).toBe(true)
+  })
 })
