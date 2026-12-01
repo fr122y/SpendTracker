@@ -1,6 +1,6 @@
 'use client'
 
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 
 import {
   getKnownId,
@@ -21,20 +21,48 @@ import {
  * the next app load sends again any that are past due and unconfirmed: a
  * delete is never lost to a reload or a closed tab. Hiding the page closes
  * the undo window, so its deletes count as past due from then on.
+ *
+ * Every stored entry names the user who made it. A page only sends, resends or
+ * erases the entries of its signed-in user: another user's entries stay for
+ * their owner's next sign-in on this browser, up to `FOREIGN_DELETE_MAX_AGE_MS`
+ * after they fell due. Entries of the old format name no owner and cannot be
+ * attributed, so the first read drops them unsent. Until the dashboard names
+ * its user (`useExpenseDeletesOwner`), nothing is recovered or stored.
  */
 interface PendingDelete {
   timer: ReturnType<typeof setTimeout> | null
-  commit: () => Promise<unknown>
+  commit: (ownerId: string | null) => Promise<unknown>
+  ownerId: string | null
+}
+
+/**
+ * A commit rejects with this when the server refused the delete because the
+ * session is not the delete's owner (another tab switched users) or is gone.
+ * Nothing was deleted, so the stored entry stays for its owner.
+ */
+export class ExpenseDeleteNotOwnedError extends Error {
+  constructor() {
+    super('Expense delete was refused: the session is not its owner')
+    this.name = 'ExpenseDeleteNotOwnedError'
+  }
 }
 
 export const EXPENSE_FLUSH_DELETES_URL = '/api/expenses/flush-deletes'
 export const PENDING_EXPENSE_DELETES_STORAGE_KEY =
   'spendtracker:pending-expense-deletes'
 
+/** Another user's stored deletes are dropped this long after falling due. */
+export const FOREIGN_DELETE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
+
 interface StoredDelete {
   id: string
   dueAt: number
+  ownerId: string
 }
+
+/** The signed-in user of this page; `null` while it is unknown. */
+let ownerId: string | null = null
+const ownerListeners = new Set<() => void>()
 
 const pending = new Map<string, PendingDelete>()
 /** Ids from an earlier page load, hidden until the server confirms them. */
@@ -58,19 +86,38 @@ function emit() {
   listeners.forEach((listener) => listener())
 }
 
-function readStored(): StoredDelete[] {
+function isStoredDelete(item: unknown): item is StoredDelete {
+  const value = item as Partial<StoredDelete> | null
+  return (
+    typeof value?.id === 'string' &&
+    typeof value?.dueAt === 'number' &&
+    typeof value?.ownerId === 'string' &&
+    value.ownerId !== ''
+  )
+}
+
+/**
+ * Every stored entry, of every user. Drops on the way entries without an
+ * owner (old format) and entries of other users past their maximum age.
+ */
+function readStored(now: number = Date.now()): StoredDelete[] {
+  let parsed: unknown
   try {
     const raw = window.localStorage.getItem(PENDING_EXPENSE_DELETES_STORAGE_KEY)
     if (!raw) return []
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(
-      (item): item is StoredDelete =>
-        typeof item?.id === 'string' && typeof item?.dueAt === 'number'
-    )
+    parsed = JSON.parse(raw)
   } catch {
     return []
   }
+  if (!Array.isArray(parsed)) return []
+  const items = parsed
+    .filter(isStoredDelete)
+    .filter(
+      (item) =>
+        item.ownerId === ownerId || item.dueAt > now - FOREIGN_DELETE_MAX_AGE_MS
+    )
+  if (items.length !== parsed.length) writeStored(items)
+  return items
 }
 
 function writeStored(items: StoredDelete[]) {
@@ -88,14 +135,25 @@ function writeStored(items: StoredDelete[]) {
   }
 }
 
-function storeDelete(id: string, dueAt: number) {
-  writeStored([...readStored().filter((item) => item.id !== id), { id, dueAt }])
+function storeDelete(id: string, dueAt: number, owner: string | null) {
+  // Without a known user the entry could not be attributed; the keepalive
+  // request on page hide still sends it.
+  if (!owner) return
+  writeStored([
+    ...readStored().filter(
+      (item) => !(item.id === id && item.ownerId === owner)
+    ),
+    { id, dueAt, ownerId: owner },
+  ])
 }
 
-function forgetStored(ids: readonly string[]) {
+function forgetStored(ids: readonly string[], owner: string | null) {
+  if (!owner) return
   const forget = new Set(ids)
   const items = readStored()
-  const kept = items.filter((item) => !forget.has(item.id))
+  const kept = items.filter(
+    (item) => !(item.ownerId === owner && forget.has(item.id))
+  )
   if (kept.length !== items.length) writeStored(kept)
 }
 
@@ -104,14 +162,17 @@ function forgetStored(ids: readonly string[]) {
  * waiting deletes at once, so their undo window has closed: the next load must
  * resend them and keep them hidden, not leave them to another tab.
  */
-function markStoredDue(ids: readonly string[], now: number) {
-  const due = new Set(ids)
-  const items = readStored()
-  if (!items.some((item) => due.has(item.id) && item.dueAt > now)) return
+function markStoredDue(
+  targets: readonly { id: string; ownerId: string | null }[],
+  now: number
+) {
+  const due = new Set(targets.map((item) => `${item.ownerId}\u0000${item.id}`))
+  const isDue = (item: StoredDelete) =>
+    due.has(`${item.ownerId}\u0000${item.id}`) && item.dueAt > now
+  const items = readStored(now)
+  if (!items.some(isDue)) return
   writeStored(
-    items.map((item) =>
-      due.has(item.id) && item.dueAt > now ? { ...item, dueAt: now } : item
-    )
+    items.map((item) => (isDue(item) ? { ...item, dueAt: now } : item))
   )
 }
 
@@ -133,27 +194,32 @@ function runCommit(id: string) {
   if (!entry || entry.timer === null) return
   clearTimeout(entry.timer)
   entry.timer = null
+  const forget = () => forgetStored([id, serverId(id) ?? id], entry.ownerId)
   void entry
-    .commit()
-    .catch(() => {
-      // The delete mutation rolls back and shows its own toast.
+    .commit(entry.ownerId)
+    .then(forget, (error: unknown) => {
+      // The delete mutation rolls back and shows its own toast. A delete the
+      // server refused for its owner stays stored for that owner's next load;
+      // any other failure is final and nothing is left to resend.
+      if (!(error instanceof ExpenseDeleteNotOwnedError)) forget()
     })
-    .finally(() => {
-      // Confirmed or rolled back with a toast: nothing is left to resend.
-      forgetStored([id, serverId(id) ?? id])
-      finish(id, entry)
-    })
+    .finally(() => finish(id, entry))
 }
 
 /** POSTs ids to the flush route with a request that survives page unload. */
-export async function sendExpenseDeletes(ids: string[]): Promise<boolean> {
+export async function sendExpenseDeletes(
+  ids: string[],
+  ownerId?: string | null
+): Promise<boolean> {
   try {
     const response = await fetch(EXPENSE_FLUSH_DELETES_URL, {
       method: 'POST',
       keepalive: true,
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ids }),
+      // The server refuses (409) when the session is not `ownerId`; any
+      // non-2xx answer, 401 included, leaves the stored entries in place.
+      body: JSON.stringify(ownerId ? { ids, ownerId } : { ids }),
     })
     return response.ok
   } catch {
@@ -164,14 +230,14 @@ export async function sendExpenseDeletes(ids: string[]): Promise<boolean> {
 /** Hides the record now and commits `commit` after `delayMs` unless undone. */
 export function scheduleExpenseDelete(
   id: string,
-  commit: () => Promise<unknown>,
+  commit: (ownerId: string | null) => Promise<unknown>,
   delayMs: number
 ) {
   if (pending.has(id)) return
-  const entry: PendingDelete = { timer: null, commit }
+  const entry: PendingDelete = { timer: null, commit, ownerId }
   entry.timer = setTimeout(() => runCommit(id), delayMs)
   pending.set(id, entry)
-  storeDelete(id, Date.now() + delayMs)
+  storeDelete(id, Date.now() + delayMs, ownerId)
   emit()
 }
 
@@ -181,7 +247,7 @@ export function undoExpenseDelete(id: string): boolean {
   if (!entry || entry.timer === null) return false
   clearTimeout(entry.timer)
   pending.delete(id)
-  forgetStored([id])
+  forgetStored([id], entry.ownerId)
   emit()
   return true
 }
@@ -218,7 +284,7 @@ export function flushExpenseDeletesOnHide(
   // The keepalive request may land after the next load has read the list,
   // or not at all; that load resends these deletes and hides them meanwhile.
   markStoredDue(
-    targets.map((item) => item.id),
+    targets.map((item) => ({ id: item.id, ownerId: item.entry.ownerId })),
     Date.now()
   )
   // A temporary id has nothing to send yet: its regular commit waits for the
@@ -231,7 +297,31 @@ export function flushExpenseDeletesOnHide(
   )
   if (sendable.length === 0) return
 
-  void sendExpenseDeletes(sendable.map((item) => item.sendId)).then((ok) => {
+  // Nothing leaves storage before the server confirms; one request per owner.
+  const owners = new Set(sendable.map((item) => item.entry.ownerId))
+  for (const owner of owners) {
+    sendOnHide(
+      sendable.filter((item) => item.entry.ownerId === owner),
+      owner,
+      onConfirmed
+    )
+  }
+}
+
+function sendOnHide(
+  sendable: {
+    id: string
+    entry: PendingDelete
+    sendId: string
+    isSaved: boolean
+  }[],
+  owner: string | null,
+  onConfirmed: (ids: string[]) => void
+) {
+  void sendExpenseDeletes(
+    sendable.map((item) => item.sendId),
+    owner
+  ).then((ok) => {
     if (!ok) {
       for (const { id, entry } of sendable) {
         entry.timer = setTimeout(() => runCommit(id), 0)
@@ -242,44 +332,53 @@ export function flushExpenseDeletesOnHide(
     // stays, the delete is sent again once the insert returns, and a page
     // that unloads first resends it on the next load.
     const saved = sendable.filter((item) => item.isSaved)
-    forgetStored(saved.flatMap((item) => [item.id, item.sendId]))
-    for (const { id, sendId, isSaved } of sendable) {
+    for (const { id, sendId, entry } of saved) {
+      forgetStored([id, sendId], entry.ownerId)
+    }
+    for (const { id, sendId, isSaved, entry } of sendable) {
       if (isSaved) continue
       void resolveId(id)
-        .then(() => sendExpenseDeletes([sendId]))
+        .then(() => sendExpenseDeletes([sendId], owner))
         .then((resent) => {
-          if (resent) forgetStored([id, sendId])
+          if (resent) forgetStored([id, sendId], entry.ownerId)
         })
-        .catch(() => forgetStored([id, sendId]))
+        .catch(() => forgetStored([id, sendId], entry.ownerId))
     }
     onConfirmed(sendable.map((item) => item.sendId))
     for (const { id, entry } of sendable) finish(id, entry)
   })
 }
 
-let recoveryStarted = false
+/** Users whose stored deletes this page has already recovered. */
+const recoveredOwners = new Set<string>()
 
 /**
  * Sends again the stored deletes of an earlier page load that are past due,
- * once per page. They stay hidden until the server confirms them. Entries of
- * another tab that are still inside their undo window are left alone.
+ * once per page and user, and only those of the signed-in user. They stay
+ * hidden until the server confirms them. Entries of another tab that are
+ * still inside their undo window are left alone. Does nothing while the user
+ * is unknown.
  */
 export function recoverExpenseDeletes(
   onConfirmed: (ids: string[]) => void,
   now: number = Date.now()
 ) {
-  if (recoveryStarted) return
-  recoveryStarted = true
-  const due = readStored()
-    .filter((item) => item.dueAt <= now && !pending.has(item.id))
+  const owner = ownerId
+  if (!owner || recoveredOwners.has(owner)) return
+  recoveredOwners.add(owner)
+  const due = readStored(now)
+    .filter(
+      (item) =>
+        item.ownerId === owner && item.dueAt <= now && !pending.has(item.id)
+    )
     .map((item) => item.id)
     .filter((id) => !isTempId(id))
   if (due.length === 0) return
   due.forEach((id) => recovering.add(id))
   emit()
-  void sendExpenseDeletes(due).then((ok) => {
+  void sendExpenseDeletes(due, owner).then((ok) => {
     if (ok) {
-      forgetStored(due)
+      forgetStored(due, owner)
       onConfirmed(due)
     }
     due.forEach((id) => recovering.delete(id))
@@ -294,8 +393,43 @@ export function resetPendingExpenseDeletes() {
   }
   pending.clear()
   recovering.clear()
-  recoveryStarted = false
+  recoveredOwners.clear()
+  setExpenseDeletesOwner(null)
   emit()
+}
+
+/** Names the signed-in user whose deletes this page stores and recovers. */
+export function setExpenseDeletesOwner(userId: string | null) {
+  const next = userId || null
+  if (next === ownerId) return
+  ownerId = next
+  ownerListeners.forEach((listener) => listener())
+}
+
+function subscribeOwner(listener: () => void) {
+  ownerListeners.add(listener)
+  return () => {
+    ownerListeners.delete(listener)
+  }
+}
+
+const getOwner = () => ownerId
+const getServerOwner = () => null
+
+/** The signed-in user named by `useExpenseDeletesOwner`, or `null`. */
+export function useExpenseDeletesOwnerId(): string | null {
+  return useSyncExternalStore(subscribeOwner, getOwner, getServerOwner)
+}
+
+/**
+ * Names the signed-in user for deferred deletes while the calling component
+ * is mounted. Mount it once, above every expense reader.
+ */
+export function useExpenseDeletesOwner(userId: string | null | undefined) {
+  useEffect(() => {
+    setExpenseDeletesOwner(userId ?? null)
+    return () => setExpenseDeletesOwner(null)
+  }, [userId])
 }
 
 function subscribe(listener: () => void) {

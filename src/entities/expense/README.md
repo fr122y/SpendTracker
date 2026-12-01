@@ -18,6 +18,11 @@ real expenses, project withdrawals, project returns, or pocket transfers.
   waiting delete stays in `localStorage` until the server confirms it, and the
   next app load resends past-due ones (`recoverExpenseDeletes`). `useExpenses`
   hides records whose delete is waiting or being resent
+- `useExpenseDeletesOwner(userId)`: the dashboard names its signed-in user.
+  Stored deletes carry `ownerId`; a page sends, resends and erases only its
+  user's entries, and does nothing while the user is unknown. Other users'
+  entries wait for their owner and are dropped 30 days after falling due;
+  old-format entries without an owner are dropped unsent
 - Every mutation awaits the stored id of a record that is still being created
   (`@/shared/lib/pending-ids`); `useAddExpense` registers its client id until
   the insert returns

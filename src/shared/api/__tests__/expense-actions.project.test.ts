@@ -370,4 +370,30 @@ describe('expense-actions project cash on hand', () => {
     expect(assertCash).not.toHaveBeenCalled()
     expect(dbModule.__mocks.deleteWhere).toHaveBeenCalled()
   })
+
+  it('refuses a deferred delete whose owner is not the session user', async () => {
+    await expect(
+      deleteExpense('expense-1', { ownerId: 'user-2' })
+    ).resolves.toEqual({ status: 'owner_mismatch' })
+    expect(dbModule.__mocks.deleteWhere).not.toHaveBeenCalled()
+  })
+
+  it('reports a deferred delete without a session as unauthorized', async () => {
+    const { auth } = jest.requireMock('@/shared/auth')
+    auth.mockResolvedValueOnce(null)
+    await expect(
+      deleteExpense('expense-1', { ownerId: 'user-1' })
+    ).resolves.toEqual({ status: 'unauthorized' })
+    expect(dbModule.__mocks.deleteWhere).not.toHaveBeenCalled()
+  })
+
+  it('deletes a deferred delete of the session user as before', async () => {
+    dbModule.__mocks.existingWhere.mockResolvedValueOnce([
+      { ...withdrawal, projectId: null, operationType: 'expense' },
+    ])
+    await expect(
+      deleteExpense('expense-1', { ownerId: 'user-1' })
+    ).resolves.toEqual({ status: 'deleted' })
+    expect(dbModule.__mocks.deleteWhere).toHaveBeenCalled()
+  })
 })

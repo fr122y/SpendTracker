@@ -116,4 +116,28 @@ describe('flushExpenseDeletes', () => {
       skipped: [],
     })
   })
+
+  it('refuses with 409 and deletes nothing when ownerId is not the session user', async () => {
+    const response = await flushExpenseDeletes(
+      request({ ids: [OWN], ownerId: 'user-2' })
+    )
+    expect(response.status).toBe(409)
+    expect(response.body).toEqual({ error: 'owner_mismatch' })
+    expect(mockDelete).not.toHaveBeenCalled()
+  })
+
+  it('deletes as before when ownerId is the session user', async () => {
+    const response = await flushExpenseDeletes(
+      request({ ids: [OWN, FOREIGN], ownerId: 'user-1' })
+    )
+    expect(response.status).toBe(200)
+    expect(response.body).toEqual({ deleted: [OWN], skipped: [FOREIGN] })
+    expect(mockDelete).toHaveBeenCalledWith(OWN, 'user-1')
+  })
+
+  it.each([5, '', null])('rejects a malformed ownerId %p', async (ownerId) => {
+    const response = await flushExpenseDeletes(request({ ids: [OWN], ownerId }))
+    expect(response.status).toBe(400)
+    expect(mockDelete).not.toHaveBeenCalled()
+  })
 })

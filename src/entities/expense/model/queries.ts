@@ -22,10 +22,12 @@ import {
 } from '@/shared/lib/pending-ids'
 
 import {
+  ExpenseDeleteNotOwnedError,
   flushExpenseDeletes,
   flushExpenseDeletesOnHide,
   recoverExpenseDeletes,
   scheduleExpenseDelete,
+  useExpenseDeletesOwnerId,
   undoExpenseDelete,
   usePendingExpenseDeleteIds,
 } from './pending-deletes'
@@ -50,10 +52,12 @@ function useConfirmDeletedExpenses() {
 export function useExpenses() {
   const pendingDeleteIds = usePendingExpenseDeleteIds()
   const confirmDeleted = useConfirmDeletedExpenses()
+  const deletesOwnerId = useExpenseDeletesOwnerId()
   useEffect(() => {
-    // Deletes a previous page load could not confirm are sent again once.
-    recoverExpenseDeletes(confirmDeleted)
-  }, [confirmDeleted])
+    // Deletes a previous page load could not confirm are sent again once per
+    // signed-in user; nothing runs until the dashboard names that user.
+    if (deletesOwnerId) recoverExpenseDeletes(confirmDeleted)
+  }, [confirmDeleted, deletesOwnerId])
   // Records waiting for their undo window are hidden from every reader, so the
   // journal, totals, analysis, and budgets agree before the server delete.
   const select = useCallback(
@@ -133,17 +137,37 @@ export class ProjectCashNegativeError extends Error {
   }
 }
 
+/** An id, or an id with the user the delete was made for (deferred delete). */
+type DeleteExpenseVariables = string | { id: string; ownerId: string | null }
+
+function toDeleteVariables(variables: DeleteExpenseVariables) {
+  return typeof variables === 'string'
+    ? { id: variables, ownerId: null }
+    : variables
+}
+
 export function useDeleteExpense() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (id: string) => {
-      const result = await deleteExpenseAction(await resolveId(id))
+    mutationFn: async (variables: DeleteExpenseVariables) => {
+      const { id, ownerId } = toDeleteVariables(variables)
+      const storedId = await resolveId(id)
+      const result = ownerId
+        ? await deleteExpenseAction(storedId, { ownerId })
+        : await deleteExpenseAction(storedId)
       if (result?.status === 'project_cash_negative') {
         throw new ProjectCashNegativeError()
       }
+      if (
+        result?.status === 'owner_mismatch' ||
+        result?.status === 'unauthorized'
+      ) {
+        throw new ExpenseDeleteNotOwnedError()
+      }
     },
-    onMutate: async (id) => {
+    onMutate: async (variables) => {
+      const { id } = toDeleteVariables(variables)
       await queryClient.cancelQueries({ queryKey: queryKeys.expenses.all })
       const previous = queryClient.getQueryData<Expense[]>(
         queryKeys.expenses.all
@@ -249,7 +273,11 @@ export function useDeleteExpenseWithUndo() {
 
   return useCallback(
     (id: string) => {
-      scheduleExpenseDelete(id, () => mutateAsync(id), EXPENSE_DELETE_UNDO_MS)
+      scheduleExpenseDelete(
+        id,
+        (ownerId) => mutateAsync({ id, ownerId }),
+        EXPENSE_DELETE_UNDO_MS
+      )
       toast(EXPENSE_DELETED_TOAST, {
         id: `expense-delete-${id}`,
         duration: EXPENSE_DELETE_UNDO_MS,

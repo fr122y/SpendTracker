@@ -10,6 +10,7 @@ export {
   useExpenses,
   useUpdateExpense,
 } from './model/queries'
+export { useExpenseDeletesOwner } from './model/pending-deletes'
 export {
   ARCHIVED_POCKET_OPERATION_HINT,
   ExpenseCard,

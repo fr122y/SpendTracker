@@ -28,6 +28,12 @@ function json(body: FlushResult['body'], status = 200): FlushResult {
   return { status, body }
 }
 
+function parseOwnerId(body: unknown): string | undefined | null {
+  const ownerId = (body as { ownerId?: unknown }).ownerId
+  if (ownerId === undefined) return undefined
+  return typeof ownerId === 'string' && ownerId !== '' ? ownerId : null
+}
+
 function parseIds(body: unknown): string[] | null {
   if (typeof body !== 'object' || body === null) return null
   const ids = (body as { ids?: unknown }).ids
@@ -39,7 +45,8 @@ function parseIds(body: unknown): string[] | null {
 /**
  * Deletes the listed expenses of the signed-in user. Temporary, malformed,
  * foreign, and missing ids are skipped without an error, and a repeated
- * request is safe. The same guards as `deleteExpense` apply per id.
+ * request is safe. The same guards as `deleteExpense` apply per id. A request
+ * whose `ownerId` is not the session user deletes nothing and answers 409.
  */
 export async function flushExpenseDeletes(
   request: FlushRequest
@@ -66,6 +73,15 @@ export async function flushExpenseDeletes(
   }
   const ids = parseIds(body)
   if (!ids) return json({ error: 'invalid_body' }, 400)
+  // `ownerId` names the user who made the deletes. It can only refuse: a page
+  // still showing a user who signed out in another tab must not have their
+  // deletes skipped and then forgotten. Every id is still checked against the
+  // session user below; a request without it (older page) works as before.
+  const ownerId = parseOwnerId(body)
+  if (ownerId === null) return json({ error: 'invalid_body' }, 400)
+  if (ownerId !== undefined && ownerId !== userId) {
+    return json({ error: 'owner_mismatch' }, 409)
+  }
 
   const result: FlushExpenseDeletesResponse = { deleted: [], skipped: [] }
   for (const id of new Set(ids)) {

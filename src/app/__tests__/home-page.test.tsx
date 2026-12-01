@@ -42,4 +42,12 @@ describe('Home', () => {
 
     await expect(Home()).resolves.toBeTruthy()
   })
+
+  it('names the signed-in user to the dashboard', async () => {
+    mockAuthFresh.mockResolvedValue({ user: { id: 'user-1' } })
+
+    const element = await Home()
+
+    expect(element.props.userId).toBe('user-1')
+  })
 })
