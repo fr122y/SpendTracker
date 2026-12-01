@@ -7,14 +7,20 @@ name: E2E
 # exceeding it pauses every function, production included.
 #
 # The `pull_request` event reads this workflow and the tests from the Pull
-# Request, and the job holds the e2e secrets. Pull Request code therefore runs
-# with those secrets: keep them limited to the development database, a CI-only
-# auth secret, and disposable test accounts. Never add production credentials
-# here. Pull Requests from forks get no secrets and fail at `Require e2e
-# secrets`.
+# Request, and the shard jobs hold the e2e secrets. Pull Request code therefore
+# runs with those secrets: keep them limited to the development database, a
+# CI-only auth secret, and disposable test accounts. Never add production
+# credentials here. Pull Requests from forks get no secrets and fail at
+# `Require e2e secrets`.
 #
-# `workflow_dispatch` runs the same job on any ref for proof runs, e.g.
+# `workflow_dispatch` runs the same jobs on any ref for proof runs, e.g.
 #   gh workflow run e2e.yml -f ref=<branch> -f repeat_each=3 -f spec=e2e/<name>.spec.ts
+# With `spec` it runs that selection once, unsharded, under the `slot` input;
+# without `spec` it shards the full list like a Pull Request and ignores `slot`.
+#
+# No `on.pull_request.paths` filter: `e2e` is a required check, and a check
+# that never starts blocks the merge forever. Docs-only Pull Requests are
+# skipped inside the run instead (see the `slot` job).
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -25,13 +31,13 @@ on:
         required: true
         type: string
       slot:
-        description: CI slot (test account) to use
+        description: CI slot (test account) for a run with `spec`; ignored without `spec`, which shards over all three slots
         required: true
         default: '0'
         type: choice
         options: ['0', '1', '2']
       spec:
-        description: Space-separated spec files to run instead of .github/e2e-specs.txt
+        description: Space-separated spec files to run once, unsharded, in `slot`; empty runs .github/e2e-specs.txt in three shards
         required: false
         default: ''
         type: string
@@ -45,15 +51,22 @@ permissions:
   contents: read
   pull-requests: read
 
-# The suite writes to the development database under a test account. Runs are
-# spread over CI slots, one test account each, so Pull Requests in different
-# slots run in parallel. The `slot` job picks slot = Pull Request number mod 3
-# (the `slot` input for a manual run); the `e2e` job then holds the per-slot
-# concurrency group `e2e-slot-<n>`, so only one run uses a test account at a
-# time. In-progress runs are never cancelled, and `queue: max` keeps every
-# pending run in the slot instead of letting a newer run cancel another Pull
-# Request's pending one. A run for a commit that is no longer its Pull
-# Request's head exits early.
+# The suite writes to the development database under a test account. There are
+# three CI slots, one test account each. A run splits the gated specs into three
+# Playwright shards (`--shard=k/3`), and shard k runs under slot k-1, so shards
+# never share data; each shard keeps `workers: 1`. Each shard job holds the
+# per-slot concurrency group `e2e-slot-<n>`, so only one job uses a test account
+# at a time. A Pull Request therefore occupies all three accounts, and a second
+# Pull Request's shards queue behind it (accepted: one run takes about 5 minutes
+# instead of 11 to 15). A job holds one group and waits for nothing else while
+# holding it, so the queues cannot deadlock. In-progress jobs are never
+# cancelled, `fail-fast` is off so a failing shard does not cancel the others,
+# and `queue: max` keeps every pending job in the slot instead of letting a
+# newer run cancel another Pull Request's pending one. A shard for a commit that
+# is no longer its Pull Request's head exits early with success.
+#
+# The required check is the aggregate job `e2e`; the shard jobs are named
+# `e2e-shard <k>/3` so that no matrix check is called `e2e (...)`.
 #
 # Secrets (see docs/engineering/protected-operations.md):
 #   all slots: CI_DATABASE_URL (development database only), CI_AUTH_SECRET
@@ -64,37 +77,121 @@ jobs:
   slot:
     name: slot
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     outputs:
-      slot: ${{ steps.pick.outputs.slot }}
-      suffix: ${{ steps.pick.outputs.suffix }}
+      matrix: ${{ steps.pick.outputs.matrix }}
+      run: ${{ steps.changes.outputs.run }}
+      reason: ${{ steps.changes.outputs.reason }}
     steps:
-      - name: Pick the CI slot
+      - name: Pick the CI slots
         id: pick
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           INPUT_SLOT: ${{ inputs.slot }}
+          INPUT_SPEC: ${{ inputs.spec }}
         run: |
-          if [ -n "$PR_NUMBER" ]; then
-            slot=$((PR_NUMBER % 3))
-          else
+          if [ -z "$PR_NUMBER" ] && [ -n "$INPUT_SPEC" ]; then
             slot="${INPUT_SLOT:-0}"
+            case "$slot" in
+              0) suffix="" ;;
+              1|2) suffix="_SLOT$slot" ;;
+              *) echo "::error::Invalid CI slot '$slot'."; exit 1 ;;
+            esac
+            matrix='{"include":[{"shard":"spec","slot":'"$slot"',"suffix":"'"$suffix"'"}]}'
+            echo "::notice::Manual run with spec files: one unsharded job in CI slot $slot."
+          else
+            matrix='{"include":[{"shard":"1/3","slot":0,"suffix":""},{"shard":"2/3","slot":1,"suffix":"_SLOT1"},{"shard":"3/3","slot":2,"suffix":"_SLOT2"}]}'
+            echo "::notice::Pull Request '${PR_NUMBER:-none}' runs three shards in CI slots 0, 1 and 2."
           fi
-          case "$slot" in
-            0|1|2) ;;
-            *) echo "::error::Invalid CI slot '$slot'."; exit 1 ;;
-          esac
-          suffix=""
-          [ "$slot" != 0 ] && suffix="_SLOT$slot"
-          echo "::notice::Pull Request '${PR_NUMBER:-none}' uses CI slot $slot."
-          echo "slot=$slot" >> "$GITHUB_OUTPUT"
-          echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
-  e2e:
-    name: e2e
+      # The changed-file list comes from the Pull Request and is untrusted: it
+      # is only written to a file and read by the matcher below, never put on a
+      # command line. Any doubt (API error, truncated list, odd name) runs the
+      # suite. Renames count both the old and the new path.
+      - name: Detect docs-only changes
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "$PR_NUMBER" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "reason=manual run" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          list="$RUNNER_TEMP/changed-files.jsonl"
+          expected=""
+          if expected=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.changed_files') &&
+            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" \
+              --jq '.[] | {filename, previous_filename} | tojson' > "$list"; then
+            :
+          else
+            echo "::warning::Could not list the changed files; running the suite."
+            : > "$list"
+            expected=unknown
+          fi
+          node - "$list" "$expected" >> "$GITHUB_OUTPUT" <<'JS'
+          // docs-only matcher (tested by scripts/__tests__/e2e-docs-only.test.js)
+          const fs = require('node:fs')
+          const [file, expected] = process.argv.slice(2)
+          const ALLOW_PREFIX = ['docs/', 'openspec/']
+          const DENY_PREFIX = ['.github/', 'scripts/', 'e2e/', 'src/', 'public/']
+          function docsPath(p) {
+            if (typeof p !== 'string' || p === '') return false
+            if (/[\u0000-\u001f\u007f\\"'`$]/.test(p)) return false
+            if (p.startsWith('/')) return false
+            if (p.split('/').some((s) => s === '' || s === '.' || s === '..')) return false
+            if (DENY_PREFIX.some((d) => p.startsWith(d))) return false
+            return ALLOW_PREFIX.some((a) => p.startsWith(a)) || p.endsWith('.md')
+          }
+          function decide(text, expected) {
+            const lines = text.split('\n').filter((l) => l !== '')
+            if (!/^[0-9]+$/.test(String(expected))) return [true, 'changed files unknown']
+            if (lines.length === 0) return [true, 'no changed files listed']
+            if (lines.length !== Number(expected)) return [true, 'changed-file list incomplete']
+            for (const line of lines) {
+              let entry
+              try {
+                entry = JSON.parse(line)
+              } catch {
+                return [true, 'unreadable changed-file entry']
+              }
+              const paths = [entry?.filename]
+              if (entry?.previous_filename != null) paths.push(entry.previous_filename)
+              if (!paths.every(docsPath)) return [true, 'code or CI files changed']
+            }
+            return [false, 'docs-only change (every changed file is under docs/ or openspec/, or a .md file)']
+          }
+          let text = ''
+          try {
+            text = fs.readFileSync(file, 'utf8')
+          } catch {}
+          const [run, reason] = decide(text, expected)
+          console.log(`run=${run}`)
+          console.log(`reason=${reason}`)
+          JS
+
+      - name: Report the decision
+        env:
+          RUN: ${{ steps.changes.outputs.run }}
+          REASON: ${{ steps.changes.outputs.reason }}
+        run: |
+          case "$RUN" in
+            true) echo "::notice::Running the e2e suite: $REASON." ;;
+            false) echo "::notice::Skipping the e2e suite: $REASON." ;;
+            *) echo "::error::Docs-only detection gave no decision."; exit 1 ;;
+          esac
+
+  e2e-shard:
+    name: e2e-shard ${{ matrix.shard }}
     needs: slot
+    if: needs.slot.outputs.run == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.slot.outputs.matrix) }}
     concurrency:
-      group: e2e-slot-${{ needs.slot.outputs.slot }}
+      group: e2e-slot-${{ matrix.slot }}
       cancel-in-progress: false
       queue: max
     # Pinned: `ubuntu-latest` moved to Ubuntu 26.04, which Playwright 1.58.1
@@ -103,20 +200,25 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      CI_SLOT: ${{ needs.slot.outputs.slot }}
+      CI_SLOT: ${{ matrix.slot }}
+      SHARD: ${{ matrix.shard }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
       TEST_REF: ${{ github.event.pull_request.head.sha || inputs.ref }}
       # The server under test. Setting it also stops playwright.config.ts from
       # starting its own `next dev` server.
       PLAYWRIGHT_BASE_URL: http://localhost:3000
+    # Each shard builds the app itself with the shared `.next/cache`: a
+    # separate build job would put the build before every shard on the critical
+    # path, add an upload and three downloads of `.next`, and expose the
+    # secrets to one more job, for no wall-clock gain.
     steps:
       - name: Require e2e secrets
         env:
-          E2E_USER_EMAIL: ${{ secrets[format('E2E_USER_EMAIL{0}', needs.slot.outputs.suffix)] }}
-          E2E_USER_PASSWORD: ${{ secrets[format('E2E_USER_PASSWORD{0}', needs.slot.outputs.suffix)] }}
+          E2E_USER_EMAIL: ${{ secrets[format('E2E_USER_EMAIL{0}', matrix.suffix)] }}
+          E2E_USER_PASSWORD: ${{ secrets[format('E2E_USER_PASSWORD{0}', matrix.suffix)] }}
           CI_DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
           CI_AUTH_SECRET: ${{ secrets.CI_AUTH_SECRET }}
-          SUFFIX: ${{ needs.slot.outputs.suffix }}
+          SUFFIX: ${{ matrix.suffix }}
         run: |
           missing=0
           for name in E2E_USER_EMAIL E2E_USER_PASSWORD CI_DATABASE_URL CI_AUTH_SECRET; do
@@ -275,13 +377,19 @@ jobs:
       - name: Run e2e tests
         if: steps.head.outputs.current == 'true'
         env:
-          E2E_USER_EMAIL: ${{ secrets[format('E2E_USER_EMAIL{0}', needs.slot.outputs.suffix)] }}
-          E2E_USER_PASSWORD: ${{ secrets[format('E2E_USER_PASSWORD{0}', needs.slot.outputs.suffix)] }}
+          E2E_USER_EMAIL: ${{ secrets[format('E2E_USER_EMAIL{0}', matrix.suffix)] }}
+          E2E_USER_PASSWORD: ${{ secrets[format('E2E_USER_PASSWORD{0}', matrix.suffix)] }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-results.json
           SPEC_FILES: ${{ steps.specs.outputs.files }}
           REPEAT_EACH: ${{ steps.repeat.outputs.count }}
         # SPEC_FILES is split on spaces on purpose: one argument per spec file.
-        run: npx playwright test $SPEC_FILES --project=chromium --repeat-each="$REPEAT_EACH" --reporter=list,html,json
+        # SHARD is `k/3` from the fixed matrix, or `spec` for an unsharded
+        # manual run. Playwright shards whole test groups, so a serial
+        # `describe` block always stays in one shard.
+        run: |
+          shard_arg=""
+          [ "$SHARD" != spec ] && shard_arg="--shard=$SHARD"
+          npx playwright test $SPEC_FILES $shard_arg --project=chromium --repeat-each="$REPEAT_EACH" --reporter=list,html,json
 
       - name: Fail on skipped tests
         if: steps.head.outputs.current == 'true'
@@ -306,8 +414,42 @@ jobs:
         if: failure() && steps.head.outputs.current == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report-${{ github.run_id }}-${{ github.run_attempt }}
+          name: playwright-report-${{ github.run_id }}-${{ github.run_attempt }}-slot${{ matrix.slot }}
           path: |
             playwright-report/
             e2e-results.json
           retention-days: 7
+
+  # The required check. It passes only when the slot job succeeded and either
+  # every shard succeeded (a shard for a superseded commit succeeds with its
+  # steps skipped, as before) or the slot job decided on a docs-only skip and
+  # the shards were skipped. A failed, cancelled, or timed-out shard, or a
+  # skipped shard without the docs-only decision, fails it.
+  e2e:
+    name: e2e
+    needs: [slot, e2e-shard]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check the shard results
+        env:
+          SLOT_RESULT: ${{ needs.slot.result }}
+          RUN: ${{ needs.slot.outputs.run }}
+          REASON: ${{ needs.slot.outputs.reason }}
+          SHARDS_RESULT: ${{ needs.e2e-shard.result }}
+        run: |
+          if [ "$SLOT_RESULT" != success ]; then
+            echo "::error::The slot job ended with '$SLOT_RESULT'."
+            exit 1
+          fi
+          if [ "$RUN" = false ] && [ "$SHARDS_RESULT" = skipped ]; then
+            echo "::notice::e2e skipped: $REASON."
+            exit 0
+          fi
+          if [ "$RUN" = true ] && [ "$SHARDS_RESULT" = success ]; then
+            echo "Every e2e shard passed."
+            exit 0
+          fi
+          echo "::error::e2e shards ended with '$SHARDS_RESULT' (run=$RUN)."
+          exit 1

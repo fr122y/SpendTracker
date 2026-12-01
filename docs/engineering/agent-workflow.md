@@ -125,25 +125,27 @@ npm run ci:wait -- <pr-number|sha> --rerun
 The `--` is required: without it npm takes the flags for itself.
 
 It polls the latest E2E run of the Pull Request's head commit through
-`gh`, judges it by the job steps rather than the run status, prints one line
+`gh`, judges it by the steps of the three shard jobs `e2e-shard k/3` rather than the run status (older runs: the single `e2e` job), prints one line
 per state change, and stops at a final state or after `--timeout` minutes
 (default 40). Options: `--once` checks once, `--json` prints the final state as
-JSON, `--expected` sets the minutes after which a running test step counts as
-stuck (default 15; the test step normally takes 8 to 11 minutes, after about 3 to 5 minutes of install and `next build`), `--interval` sets the poll
+JSON (with a `shards` list), `--expected` sets the minutes after which a running test step of any shard counts as
+stuck (default 8; a shard's test step normally takes about 3 to 4 minutes, after about 2 to 3 minutes of install and `next build`; raise it for a run with `repeat_each`), `--interval` sets the poll
 seconds (default 60), `--workflow` names another workflow.
 
-| State                  | Meaning                                                                                                        |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `waiting-run`          | No run for the commit yet: GitHub has not started the E2E workflow for it.                                     |
-| `queued`               | The job has not started: it waits for a runner or for its CI slot queue `e2e-slot-<n>`.                        |
-| `running`              | The job is in progress within the expected time.                                                               |
-| `stuck-running`        | The test step runs longer than `--expected`: likely a real hang.                                               |
-| `stuck-after-pass`     | Every step, including the tests, passed at least 3 minutes ago, but GitHub has not completed the job or run.   |
-| `passed`               | The run succeeded.                                                                                             |
-| `failed`               | A step failed; the tool prints the step and the last 40 lines of its log.                                      |
-| `cancelled-in-queue`   | Cancelled before the job started, superseded in the concurrency group.                                         |
-| `cancelled-after-pass` | Cancelled although every step passed: GitHub did not register the completion and the job timeout cancelled it. |
-| `cancelled`            | Cancelled during the tests, usually by the job timeout.                                                        |
+One run occupies all three CI slots, so a second Pull Request's shards wait in `queued` until the first run's shards finish. A docs-only Pull Request runs no shards; the tool reports `running` briefly and then `passed`.
+
+| State                  | Meaning                                                                                                                     |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `waiting-run`          | No run for the commit yet: GitHub has not started the E2E workflow for it.                                                  |
+| `queued`               | No shard is testing and a shard has not started: it waits for a runner or for its CI slot queue `e2e-slot-<n>`.             |
+| `running`              | The job is in progress within the expected time.                                                                            |
+| `stuck-running`        | A shard's test step runs longer than `--expected`: likely a real hang.                                                      |
+| `stuck-after-pass`     | Every step of every shard, including the tests, passed at least 3 minutes ago, but GitHub has not completed the job or run. |
+| `passed`               | The run succeeded.                                                                                                          |
+| `failed`               | A step failed; the tool prints the step and the last 40 lines of its log.                                                   |
+| `cancelled-in-queue`   | Cancelled before the job started, superseded in the concurrency group.                                                      |
+| `cancelled-after-pass` | Cancelled although every step passed: GitHub did not register the completion and the job timeout cancelled it.              |
+| `cancelled`            | Cancelled during the tests, usually by the job timeout.                                                                     |
 
 Exit codes: `0` passed, `1` failed or cancelled, `2` still `stuck-running` at
 the timeout, `3` timeout in another state (or `--once` on an unfinished run),
