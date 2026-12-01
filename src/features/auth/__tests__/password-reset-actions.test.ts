@@ -5,11 +5,7 @@ const mockAfter = jest.fn((callback: () => unknown) => {
   void callback
 })
 const mockAuth = jest.fn()
-const mockEq = jest.fn((left: unknown, right: unknown) => {
-  void left
-  void right
-  return 'eq'
-})
+const mockEq = jest.fn((left: unknown, right: unknown) => ['eq', left, right])
 const mockAnd = jest.fn((...conditions: unknown[]) => conditions)
 const mockIsNull = jest.fn((value: unknown) => ['isNull', value])
 
@@ -250,6 +246,29 @@ describe('password reset actions', () => {
     })
   })
 
+  it('claims an email token only by its id while it is still unused', async () => {
+    mockLimit.mockResolvedValueOnce([
+      {
+        id: 'token-1',
+        userId: 'user-1',
+        userEmail: 'user@example.com',
+        userPassword: 'hashed-password',
+        userEmailVerified: null,
+        expiresAt: new Date(Date.now() + 60_000),
+        usedAt: null,
+      },
+    ])
+
+    await expect(verifyEmail('token')).resolves.toBe('success')
+
+    expect(mockUpdateWhere.mock.calls[0]).toEqual([
+      [
+        ['eq', 'emailVerificationTokens.id', 'token-1'],
+        ['isNull', 'emailVerificationTokens.usedAt'],
+      ],
+    ])
+  })
+
   it('marks an already verified email token as used', async () => {
     mockLimit.mockResolvedValueOnce([
       {
@@ -353,6 +372,23 @@ describe('password reset actions', () => {
       })
     )
     expect(mockAfter).toHaveBeenCalledTimes(1)
+  })
+
+  it('retires the user live reset tokens before issuing a new one', async () => {
+    mockLimit.mockResolvedValueOnce([
+      { id: 'user-1', email: 'user@example.com', password: 'hashed-password' },
+    ])
+
+    await requestPasswordReset({ email: 'user@example.com' })
+
+    expect(mockUpdateSet).toHaveBeenCalledWith({ usedAt: expect.any(Date) })
+    expect(mockUpdateWhere).toHaveBeenCalledWith([
+      ['eq', 'passwordResetTokens.userId', 'user-1'],
+      ['isNull', 'passwordResetTokens.usedAt'],
+    ])
+    expect(mockUpdateWhere.mock.invocationCallOrder[0]).toBeLessThan(
+      mockInsertValues.mock.invocationCallOrder[0]
+    )
   })
 
   it('returns neutral success without email for unknown addresses', async () => {
@@ -474,6 +510,31 @@ describe('password reset actions', () => {
     })
     expect(mockReturning).toHaveBeenCalledWith({ id: 'passwordResetTokens.id' })
     expect(mockForgetUserSessionChecks).toHaveBeenCalledWith('user-1')
+  })
+
+  it('claims a reset token only by its id while it is still unused', async () => {
+    mockLimit.mockResolvedValueOnce([
+      {
+        id: 'token-1',
+        userId: 'user-1',
+        userEmail: 'user@example.com',
+        userPassword: 'hashed-password',
+        expiresAt: new Date(Date.now() + 60_000),
+        usedAt: null,
+      },
+    ])
+
+    await resetPassword({ token: 'token', password: 'new-password' })
+
+    expect(mockUpdateWhere.mock.calls[0]).toEqual([
+      [
+        ['eq', 'passwordResetTokens.id', 'token-1'],
+        ['isNull', 'passwordResetTokens.usedAt'],
+      ],
+    ])
+    expect(mockUpdateWhere.mock.calls[1]).toEqual([
+      ['eq', 'users.id', 'user-1'],
+    ])
   })
 
   it('rejects a reset if the token was claimed concurrently', async () => {
