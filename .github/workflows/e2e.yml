@@ -105,38 +105,44 @@ jobs:
           fi
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
-      # The changed-file list comes from the Pull Request and is untrusted: it
-      # is only written to a file and read by the matcher below, never put on a
-      # command line. Any doubt (API error, truncated list, odd name) runs the
-      # suite. Renames count both the old and the new path.
+      # The changed files are those between the exact commits of this event
+      # (base SHA ... head SHA, three-dot: since their merge base), read with
+      # the compare API: the slot job has no checkout, and one API call with
+      # the existing `contents: read` token is cheaper than a checkout with
+      # enough history for `git diff`. The list is untrusted: it is written to
+      # a file and read by the matcher below, never put on a command line. Any
+      # doubt (missing SHA, API error, 300 or more files, which the API caps,
+      # zero files, an odd name) runs the suite. Renames count both paths.
+      # Every file under docs/ or openspec/ counts as docs, Markdown or not.
       - name: Detect docs-only changes
         id: changes
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ -z "$PR_NUMBER" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "reason=manual run" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          list="$RUNNER_TEMP/changed-files.jsonl"
-          expected=""
-          if expected=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.changed_files') &&
-            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" \
-              --jq '.[] | {filename, previous_filename} | tojson' > "$list"; then
-            :
+          compare="$RUNNER_TEMP/compare.json"
+          : > "$compare"
+          sha='^[0-9a-f]{40}$'
+          if [[ "$BASE_SHA" =~ $sha && "$HEAD_SHA" =~ $sha ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$HEAD_SHA" \
+              --jq '{files: [.files[]? | {filename, previous_filename}]}' > "$compare" ||
+              { echo "::warning::Could not compare $BASE_SHA...$HEAD_SHA; running the suite."; : > "$compare"; }
           else
-            echo "::warning::Could not list the changed files; running the suite."
-            : > "$list"
-            expected=unknown
+            echo "::warning::Base or head SHA missing; running the suite."
           fi
-          node - "$list" "$expected" >> "$GITHUB_OUTPUT" <<'JS'
+          node - "$compare" >> "$GITHUB_OUTPUT" <<'JS'
           // docs-only matcher (tested by scripts/__tests__/e2e-docs-only.test.js)
           const fs = require('node:fs')
-          const [file, expected] = process.argv.slice(2)
           const ALLOW_PREFIX = ['docs/', 'openspec/']
           const DENY_PREFIX = ['.github/', 'scripts/', 'e2e/', 'src/', 'public/']
+          const API_FILE_CAP = 300
           function docsPath(p) {
             if (typeof p !== 'string' || p === '') return false
             if (/[\u0000-\u001f\u007f\\"'`$]/.test(p)) return false
@@ -145,18 +151,17 @@ jobs:
             if (DENY_PREFIX.some((d) => p.startsWith(d))) return false
             return ALLOW_PREFIX.some((a) => p.startsWith(a)) || p.endsWith('.md')
           }
-          function decide(text, expected) {
-            const lines = text.split('\n').filter((l) => l !== '')
-            if (!/^[0-9]+$/.test(String(expected))) return [true, 'changed files unknown']
-            if (lines.length === 0) return [true, 'no changed files listed']
-            if (lines.length !== Number(expected)) return [true, 'changed-file list incomplete']
-            for (const line of lines) {
-              let entry
-              try {
-                entry = JSON.parse(line)
-              } catch {
-                return [true, 'unreadable changed-file entry']
-              }
+          function decide(text) {
+            let files
+            try {
+              files = JSON.parse(text).files
+            } catch {
+              return [true, 'changed files unknown']
+            }
+            if (!Array.isArray(files)) return [true, 'changed files unknown']
+            if (files.length === 0) return [true, 'no changed files listed']
+            if (files.length >= API_FILE_CAP) return [true, 'changed-file list may be truncated']
+            for (const entry of files) {
               const paths = [entry?.filename]
               if (entry?.previous_filename != null) paths.push(entry.previous_filename)
               if (!paths.every(docsPath)) return [true, 'code or CI files changed']
@@ -165,9 +170,9 @@ jobs:
           }
           let text = ''
           try {
-            text = fs.readFileSync(file, 'utf8')
+            text = fs.readFileSync(process.argv[2], 'utf8')
           } catch {}
-          const [run, reason] = decide(text, expected)
+          const [run, reason] = decide(text)
           console.log(`run=${run}`)
           console.log(`reason=${reason}`)
           JS

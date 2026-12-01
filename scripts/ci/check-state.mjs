@@ -12,6 +12,7 @@ export const DEFAULTS = {
   testStep: 'Run e2e tests',
   expected: 8,
   closeGrace: 3,
+  aggregateWait: 15,
   timeout: 40,
   interval: 60,
 }
@@ -248,6 +249,41 @@ export function classify(run, jobs, now, opts = {}) {
       : result('running', `test step running ${elapsed} min${label(top)}`, {
           elapsed,
         })
+  }
+
+  if (
+    allPassed &&
+    sharded &&
+    units.every((u) => u.job.status === 'completed')
+  ) {
+    // The shards are closed; the aggregate `e2e` job still has to get a
+    // runner and finish. Waiting for it is normal up to `aggregateWait`.
+    const agg = jobs.find((j) => j.name === o.job)
+    const shardsEnd = Math.max(...units.map((u) => u.lastStepEnd))
+    if (agg?.status === 'completed' && agg.completed_at) {
+      const since = round((now - Date.parse(agg.completed_at)) / 60000)
+      return since >= o.closeGrace
+        ? result(
+            'stuck-after-pass',
+            `all steps passed ${since} min ago, but GitHub has not completed the run`,
+            { since }
+          )
+        : result('running', 'the e2e job finished; GitHub is closing the run', {
+            since,
+          })
+    }
+    const since = round((now - shardsEnd) / 60000)
+    return since >= o.aggregateWait
+      ? result(
+          'stuck-after-pass',
+          `all shards passed ${since} min ago, but the e2e job has not finished`,
+          { since }
+        )
+      : result(
+          'running',
+          `all shards passed; waiting for the e2e job (${agg?.status ?? 'not created'})`,
+          { since }
+        )
   }
 
   if (allPassed) {

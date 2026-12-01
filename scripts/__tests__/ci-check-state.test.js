@@ -434,7 +434,8 @@ describe('classify a sharded run', () => {
       shard(3, 'superseded'),
       aggregate(),
     ]
-    expect(classify(run(), jobs, Date.parse(plus(9))).state).toBe(
+    expect(classify(run(), jobs, Date.parse(plus(9))).state).toBe('running')
+    expect(classify(run(), jobs, Date.parse(plus(21))).state).toBe(
       'stuck-after-pass'
     )
   })
@@ -515,5 +516,58 @@ describe('classify a sharded run', () => {
     expect(state.state).toBe('failed')
     expect(state.failedStep.name).toBe('Pick the CI slots')
     expect(state.jobId).toBe(1)
+  })
+
+  it('keeps running while the e2e job waits after the shards passed', () => {
+    const green = [
+      slot,
+      shard(1, 'success'),
+      shard(2, 'success'),
+      shard(3, 'success'),
+    ]
+    const queued = classify(
+      run(),
+      [...green, aggregate()],
+      Date.parse(plus(10))
+    )
+    expect(queued.state).toBe('running')
+    expect(queued.message).toContain('queued')
+    const late = classify(run(), [...green, aggregate()], Date.parse(plus(21)))
+    expect(late.state).toBe('stuck-after-pass')
+  })
+
+  it('reports passed once the e2e job and run succeed', () => {
+    const jobs = [
+      slot,
+      shard(1, 'success'),
+      shard(2, 'success'),
+      shard(3, 'success'),
+      aggregate('completed', 'success'),
+    ]
+    expect(
+      classify(run('completed', 'success'), jobs, Date.parse(plus(7))).state
+    ).toBe('passed')
+  })
+
+  it('reports failed when the e2e job fails after the shards passed', () => {
+    const agg = {
+      ...aggregate('completed', 'failure'),
+      steps: [step('Check the shard results', 'completed', 'failure', 6, 6)],
+    }
+    const jobs = [
+      slot,
+      shard(1, 'success'),
+      shard(2, 'success'),
+      shard(3, 'success'),
+      agg,
+    ]
+    const state = classify(
+      run('completed', 'failure'),
+      jobs,
+      Date.parse(plus(7))
+    )
+    expect(state.state).toBe('failed')
+    expect(state.failedStep.name).toBe('Check the shard results')
+    expect(state.jobId).toBe(2)
   })
 })

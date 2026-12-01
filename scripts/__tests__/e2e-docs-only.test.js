@@ -6,23 +6,35 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import YAML from 'js-yaml'
-
 const root = path.resolve(__dirname, '../..')
-const workflow = YAML.load(
-  fs.readFileSync(path.join(root, '.github/workflows/e2e.yml'), 'utf8')
+const text = fs.readFileSync(
+  path.join(root, '.github/workflows/e2e.yml'),
+  'utf8'
 )
+const lines = text.split('\n')
 
+/** Returns the dedented `run: |` block of the named step. */
+function stepRun(name) {
+  const at = lines.findIndex((l) => l.trim() === `- name: ${name}`)
+  expect(at).toBeGreaterThan(-1)
+  const runAt = lines.findIndex((l, i) => i > at && l.trim() === 'run: |')
+  const indent = lines[runAt].indexOf('run') + 2
+  const body = []
+  for (const l of lines.slice(runAt + 1)) {
+    if (l.trim() !== '' && l.search(/\S/) < indent) break
+    body.push(l.slice(indent))
+  }
+  return body.join('\n')
+}
+
+const detect = stepRun('Detect docs-only changes')
 function matcherSource() {
-  const step = workflow.jobs.slot.steps.find(
-    (s) => s.name === 'Detect docs-only changes'
-  )
-  const lines = step.run.split('\n')
-  const start = lines.findIndex((l) => l.includes("<<'JS'"))
-  const end = lines.findIndex((l, i) => i > start && l === 'JS')
+  const body = detect.split('\n')
+  const start = body.findIndex((l) => l.includes("<<'JS'"))
+  const end = body.findIndex((l, i) => i > start && l === 'JS')
   expect(start).toBeGreaterThan(-1)
   expect(end).toBeGreaterThan(start)
-  return lines.slice(start + 1, end).join('\n')
+  return body.slice(start + 1, end).join('\n')
 }
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-docs-only-'))
@@ -30,27 +42,24 @@ const script = path.join(dir, 'matcher.cjs')
 fs.writeFileSync(script, matcherSource())
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }))
 
-/** Returns the step outputs for a list of API entries. */
-function decide(entries, expected = entries.length) {
-  const list = path.join(dir, 'files.jsonl')
-  fs.writeFileSync(
-    list,
-    entries
-      .map((e) =>
-        typeof e === 'string'
-          ? JSON.stringify({ filename: e })
-          : JSON.stringify(e)
-      )
-      .join('\n') + (entries.length ? '\n' : '')
-  )
-  const out = execFileSync('node', [script, list, String(expected)], {
-    encoding: 'utf8',
-  })
-  return Object.fromEntries(
+const parseOutputs = (out) =>
+  Object.fromEntries(
     out
       .trim()
       .split('\n')
+      .filter(Boolean)
       .map((l) => l.split(/=(.*)/s).slice(0, 2))
+  )
+
+/** Returns the matcher outputs for compare API file entries. */
+function decide(entries) {
+  const file = path.join(dir, 'compare.json')
+  const files = entries.map((e) =>
+    typeof e === 'string' ? { filename: e } : e
+  )
+  fs.writeFileSync(file, JSON.stringify({ files }))
+  return parseOutputs(
+    execFileSync('node', [script, file], { encoding: 'utf8' })
   )
 }
 
@@ -101,50 +110,108 @@ describe('docs-only matcher', () => {
   })
 
   it('runs for an empty diff', () => {
-    expect(decide([], 0).run).toBe('true')
+    expect(decide([]).run).toBe('true')
   })
 
-  it('runs when the list is shorter than changed_files', () => {
-    expect(decide(['docs/a.md'], 2).run).toBe('true')
+  it('runs at the 300-file cap of the compare API', () => {
+    const many = Array.from({ length: 300 }, (_, i) => `docs/n${i}.md`)
+    expect(decide(many).run).toBe('true')
+    expect(decide(many.slice(1)).run).toBe('false')
   })
 
-  it('runs when the file count is unknown', () => {
-    expect(decide(['docs/a.md'], 'unknown').run).toBe('true')
-  })
+  it.each([['not json'], [''], ['{"files":null}'], ['{}']])(
+    'runs for unreadable compare output %j',
+    (content) => {
+      const file = path.join(dir, 'bad.json')
+      fs.writeFileSync(file, content)
+      const out = execFileSync('node', [script, file], { encoding: 'utf8' })
+      expect(out).toContain('run=true')
+    }
+  )
 
-  it('runs on an unreadable entry', () => {
-    const list = path.join(dir, 'bad.jsonl')
-    fs.writeFileSync(list, 'not json\n')
-    const out = execFileSync('node', [script, list, '1'], { encoding: 'utf8' })
-    expect(out).toContain('run=true')
-  })
-
-  it('runs when the list file is missing', () => {
-    const out = execFileSync('node', [script, path.join(dir, 'none'), '1'], {
+  it('runs when the compare file is missing', () => {
+    const out = execFileSync('node', [script, path.join(dir, 'none')], {
       encoding: 'utf8',
     })
     expect(out).toContain('run=true')
   })
 })
 
+describe('Detect docs-only changes step', () => {
+  const SHA_A = 'a'.repeat(40)
+  const SHA_B = 'b'.repeat(40)
+  /** Runs the whole step with a stub `gh` that prints `ghOut` or fails. */
+  function step({ base = SHA_A, head = SHA_B, ghOut, ghFails = false }) {
+    const bin = fs.mkdtempSync(path.join(dir, 'bin-'))
+    const calls = path.join(bin, 'calls')
+    fs.writeFileSync(
+      path.join(bin, 'gh'),
+      `#!/bin/bash\necho "$*" >> "${calls}"\n${
+        ghFails ? 'echo partial; exit 1' : `cat "${path.join(bin, 'out')}"`
+      }\n`,
+      { mode: 0o755 }
+    )
+    fs.writeFileSync(path.join(bin, 'out'), ghOut ?? '')
+    const output = path.join(bin, 'github-output')
+    fs.writeFileSync(output, '')
+    execFileSync('bash', ['-e', '-o', 'pipefail', '-c', detect], {
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        PR_NUMBER: '7',
+        BASE_SHA: base,
+        HEAD_SHA: head,
+        GITHUB_REPOSITORY: 'o/r',
+        RUNNER_TEMP: bin,
+        GITHUB_OUTPUT: output,
+      },
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    const called = fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8') : ''
+    return { ...parseOutputs(fs.readFileSync(output, 'utf8')), called }
+  }
+  const docs = JSON.stringify({ files: [{ filename: 'docs/a.md' }] })
+
+  it('compares the exact base and head commits of the event', () => {
+    const out = step({ ghOut: docs })
+    expect(out.run).toBe('false')
+    expect(out.called).toContain(`repos/o/r/compare/${SHA_A}...${SHA_B}`)
+  })
+
+  it('runs when the API call fails', () => {
+    expect(step({ ghFails: true }).run).toBe('true')
+  })
+
+  it.each([
+    ['missing base', { base: '' }],
+    ['missing head', { head: '' }],
+    ['non-hex head', { head: `${'c'.repeat(39)};` }],
+  ])('runs without calling the API on %s', (_n, shas) => {
+    const out = step({ ...shas, ghOut: docs })
+    expect(out.run).toBe('true')
+    expect(out.called).toBe('')
+  })
+})
+
 describe('e2e workflow shape', () => {
   it('keeps the required check name on the aggregate job', () => {
-    expect(workflow.jobs.e2e.name).toBe('e2e')
-    expect(workflow.jobs.e2e.if).toBe('always()')
-    expect(workflow.jobs.e2e.needs).toEqual(['slot', 'e2e-shard'])
-    expect(workflow.jobs.slot.name).toBe('slot')
-    expect(workflow.jobs['e2e-shard'].name).not.toMatch(/^e2e(\s|$)/)
-    expect(workflow.jobs['e2e-shard'].strategy['fail-fast']).toBe(false)
+    expect(text).toMatch(/\n {2}slot:\n {4}name: slot\n/)
+    expect(text).toMatch(
+      /\n {2}e2e-shard:\n {4}name: e2e-shard \$\{\{ matrix\.shard \}\}\n/
+    )
+    expect(text).toMatch(
+      /\n {2}e2e:\n {4}name: e2e\n {4}needs: \[slot, e2e-shard\]\n {4}if: always\(\)\n/
+    )
+    expect(text).toContain('      fail-fast: false\n')
   })
 
   it('has no paths filter on pull_request', () => {
-    expect(workflow.on.pull_request.paths).toBeUndefined()
-    expect(workflow.on.pull_request['paths-ignore']).toBeUndefined()
+    expect(text).not.toMatch(/^\s*paths(-ignore)?:/m)
   })
 })
 
 describe('aggregate e2e job', () => {
-  const run = workflow.jobs.e2e.steps[0].run
+  const run = stepRun('Check the shard results')
   const outcome = (env) => {
     try {
       execFileSync('bash', ['-c', run], {
