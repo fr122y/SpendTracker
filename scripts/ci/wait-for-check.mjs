@@ -4,7 +4,7 @@
 // docs/engineering/agent-workflow.md.
 //
 // Usage: npm run ci:wait -- <pr-number|sha> [--workflow NAME]
-//   [--expected 15] [--timeout 40] [--interval 60] [--rerun] [--once] [--json]
+//   [--expected 8] [--timeout 40] [--interval 60] [--rerun] [--once] [--json]
 //
 // Calls GitHub through the `gh` CLI, so it uses the caller's `gh` login.
 
@@ -86,14 +86,19 @@ function enrich(snap, opts) {
     'passed',
   ].includes(state.state)
   const wantsFailure = state.state === 'failed' && state.jobId
-  if ((wantsPassed || wantsFailure) && state.jobId) {
-    const log = jobLog(state.jobId)
-    if (wantsPassed) state.summary = passedSummary(log)
-    if (wantsFailure) {
-      const job = snap.jobs.find((j) => j.id === state.jobId)
-      const step = job?.steps.find((s) => s.name === state.failedStep?.name)
-      state.logTail = stepLog(log, step, 40)
-    }
+  if (wantsPassed) {
+    // One Playwright summary per shard, e.g. "44 passed (3.1m), 43 passed (3.4m)".
+    const ids = state.jobIds?.length ? state.jobIds : [state.jobId]
+    const summaries = ids
+      .filter(Boolean)
+      .map((id) => passedSummary(jobLog(id)))
+      .filter(Boolean)
+    state.summary = summaries.length ? summaries.join(', ') : null
+  }
+  if (wantsFailure) {
+    const job = snap.jobs.find((j) => j.id === state.jobId)
+    const step = job?.steps.find((s) => s.name === state.failedStep?.name)
+    state.logTail = stepLog(jobLog(state.jobId), step, 40)
   }
   return state
 }
@@ -135,7 +140,7 @@ async function main() {
   } catch (error) {
     console.error(`ci:wait: ${error.message}`)
     console.error(
-      'usage: npm run ci:wait -- <pr-number|sha> [--workflow NAME] [--expected 15] [--timeout 40] [--interval 60] [--rerun] [--once] [--json]'
+      'usage: npm run ci:wait -- <pr-number|sha> [--workflow NAME] [--expected 8] [--timeout 40] [--interval 60] [--rerun] [--once] [--json]'
     )
     return EXIT.error
   }

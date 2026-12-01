@@ -32,20 +32,14 @@ a Vercel deployment.
 
 ## Proof Runs In CI
 
-To repeat specs on a branch without a new push, start the workflow by hand.
-It uses the CI server, the development database, and the test account of the
-chosen slot:
+To repeat specs on a branch without a new push, start the workflow by hand. It uses the CI server and the development database. With `spec`, it runs those files once, unsharded, under the test account of the chosen slot:
 
 ```bash
 gh workflow run e2e.yml -f ref=<branch-or-sha> -f slot=0 \
   -f repeat_each=3 -f spec=e2e/<name>.spec.ts
 ```
 
-`spec` takes space-separated files and defaults to `.github/e2e-specs.txt`;
-`repeat_each` defaults to 1. Pick the slot of no open Pull Request that is
-running e2e at the same time, or accept waiting in its queue. Watch the run
-with `gh run watch` or `npm run ci:wait -- <sha>`. GitHub offers a manual
-run only for a workflow file that exists on `main`.
+`spec` takes space-separated files. Without `spec`, the run takes `.github/e2e-specs.txt` in three shards (`e2e-shard 1/3` to `3/3`) under the three slot accounts, like a Pull Request, and ignores `slot`; it then waits for every slot that another run holds. `repeat_each` defaults to 1. For a `spec` run, pick a slot whose queue is free, or accept waiting in it; while a Pull Request runs, all three slots are busy. Watch the run with `gh run watch` or `npm run ci:wait -- <sha>` (add `--expected` for a long `repeat_each`). GitHub offers a manual run only for a workflow file that exists on `main`.
 
 ## Shared Sign-In
 

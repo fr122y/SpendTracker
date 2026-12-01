@@ -88,11 +88,7 @@ both versions of the list and the added specs through the REST API. Removing,
 reordering, or editing a line, a rename or deletion of the list, or any other
 protected path in the same Pull Request still goes through the owner's bypass.
 
-The `e2e` runs are spread over three CI slots, each with its own test account
-on the development database, so Pull Requests in different slots run in
-parallel. The slot is the Pull Request number mod 3 (slot 0 for a commit
-without an open Pull Request); runs in the same slot queue in the concurrency
-group `e2e-slot-<n>` and are never cancelled by another Pull Request.
+The `e2e` check runs over three CI slots, each with its own test account on the development database. A run splits the specs into three Playwright shards (`--shard=k/3`); shard k runs as job `e2e-shard k/3` under slot k-1 with one worker, so the shards never share data. Each shard job holds the concurrency group `e2e-slot-<n>` of its slot, and jobs in the same group queue and are never cancelled by another Pull Request. One Pull Request therefore occupies all three accounts, and a second Pull Request's shards queue behind it. The required check is the job `e2e`, which waits for the shards and passes only when every shard passed; a shard for a commit that is no longer its Pull Request's head passes without running tests. A Pull Request whose every changed file (both paths of a rename) is under `docs/` or `openspec/`, or is a `.md` file outside `.github/`, `scripts/`, `e2e/`, `src/`, and `public/`, runs no shards: `e2e` passes and its log names the reason. Any other change, or a changed-file list the workflow cannot read in full, runs the suite.
 The slot accounts are CI-only: no person or local run uses them. Their
 repository secrets, set by the owner:
 
@@ -116,8 +112,7 @@ slots:
 password and do not send email. A run whose secrets are missing fails at the
 `Require e2e secrets` step and names them.
 
-A manual run (`workflow_dispatch`) tests any ref with the same secrets in a
-chosen slot; see [E2E Tests](../../e2e/README.md#proof-runs-in-ci).
+A manual run (`workflow_dispatch`) tests any ref with the same secrets. With `spec` it runs those spec files once, unsharded, in the chosen `slot`; without `spec` it runs the full list in three shards and ignores `slot`. See [E2E Tests](../../e2e/README.md#proof-runs-in-ci).
 
 ## When A Protected Operation Blocks The Task
 
