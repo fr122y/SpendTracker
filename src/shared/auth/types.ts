@@ -17,6 +17,8 @@ declare module '@auth/core/jwt' {
     sv?: number
     /** When the session was last checked against the database (ms). */
     checkedAt?: number
+    /** When the session was created at sign-in (ms); kept through renewals. */
+    sat?: number
   }
 }
 

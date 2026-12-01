@@ -3,6 +3,7 @@ import 'server-only'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 
+import { isWithinSessionLifetime, SESSION_MAX_LIFETIME_MS } from './config'
 import {
   insertRevokedSession,
   readSessionState,
@@ -18,7 +19,6 @@ import type { JWT } from '@auth/core/jwt'
  */
 export const SESSION_RECHECK_MS = 5 * 60 * 1000
 
-const DEFAULT_SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
 const MAX_REMEMBERED_CHECKS = 5000
 
 /**
@@ -92,7 +92,17 @@ function isAdoptedVersion(
 }
 
 /**
- * Sessions this instance saw rejected, until the token would expire: a
+ * When the session's absolute lifetime ends: creation time (`sat`) plus the
+ * limit. A token without `sat` is rejected anyway; it falls back to `now`.
+ */
+function lifetimeEnd(token: JWT, now: number): number {
+  return (
+    (typeof token.sat === 'number' ? token.sat : now) + SESSION_MAX_LIFETIME_MS
+  )
+}
+
+/**
+ * Sessions this instance saw rejected, until their lifetime ends: a
  * revoked session id (`sid`), or a session id with an outdated version
  * (`sid:sv`; the same id may live on with an adopted version). A known-dead
  * session is refused without a query.
@@ -108,9 +118,7 @@ function rememberRejected(
   rememberedChecks.delete(token.sid)
   rejectedSessions.set(
     reason === 'revoked' ? token.sid : `${token.sid}:${token.sv}`,
-    typeof token.exp === 'number'
-      ? token.exp * 1000
-      : now + DEFAULT_SESSION_MAX_AGE_MS
+    lifetimeEnd(token, now)
   )
   if (rejectedSessions.size <= MAX_REMEMBERED_CHECKS) return
   for (const [sid, until] of rejectedSessions) {
@@ -154,7 +162,10 @@ function isFresh(checkedAt: unknown, now: number): boolean {
   )
 }
 
-/** Gives a new token its session id and the user's current version. */
+/**
+ * Gives a new token its session id, the user's current version, and its
+ * creation time `sat` (ms). Renewals keep `sat`; only a new sign-in resets it.
+ */
 export async function issueSessionClaims(
   token: JWT,
   userId: string,
@@ -166,6 +177,7 @@ export async function issueSessionClaims(
   token.id = userId
   token.sid = sid
   token.sv = sessionVersion
+  token.sat = now
   token.checkedAt = now
   rememberCheck(sid, { userId, sessionVersion, checkedAt: now })
 
@@ -175,7 +187,8 @@ export async function issueSessionClaims(
 /**
  * Returns the token while its session is still active, or `null` once it was
  * signed out, its version is older than the user's (password changed), or the
- * user is gone. Tokens issued before session ids existed are not accepted.
+ * user is gone, or it is older than `SESSION_MAX_LIFETIME_MS`. Tokens issued
+ * before session ids or `sat` existed are not accepted.
  */
 export async function validateSessionToken(
   token: JWT,
@@ -186,7 +199,8 @@ export async function validateSessionToken(
   if (
     typeof userId !== 'string' ||
     typeof sid !== 'string' ||
-    typeof sv !== 'number'
+    typeof sv !== 'number' ||
+    !isWithinSessionLifetime(token.sat, now)
   ) {
     return null
   }
@@ -247,7 +261,10 @@ export async function validateSessionToken(
   return token
 }
 
-/** Ends the token's session on the server: its id is revoked until expiry. */
+/**
+ * Ends the token's session on the server: its id is revoked until the
+ * session's absolute lifetime ends, which no renewal can outlive.
+ */
 export async function revokeSession(
   token: JWT | null | undefined,
   now = Date.now()
@@ -256,11 +273,7 @@ export async function revokeSession(
     return
   }
 
-  const expiresAt = new Date(
-    typeof token.exp === 'number'
-      ? token.exp * 1000
-      : now + DEFAULT_SESSION_MAX_AGE_MS
-  )
+  const expiresAt = new Date(lifetimeEnd(token, now))
 
   adoptedVersions.delete(token.sid)
   rememberRejected(token, now)
