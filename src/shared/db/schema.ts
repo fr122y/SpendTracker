@@ -52,6 +52,23 @@ export const revokedSessions = pgTable(
   (table) => [index('revoked_session_expires_idx').on(table.expiresAt)]
 )
 
+/**
+ * Fixed-window counters for auth rate limits. `key` is a SHA-256 hex of
+ * `bucket:subject`, so no email address is stored.
+ */
+export const rateLimitCounters = pgTable(
+  'rate_limit_counter',
+  {
+    key: text('key').primaryKey(),
+    count: integer('count').notNull(),
+    windowStart: timestamp('windowStart', {
+      mode: 'date',
+      withTimezone: true,
+    }).notNull(),
+  },
+  (table) => [index('rate_limit_counter_window_idx').on(table.windowStart)]
+)
+
 export const accounts = pgTable(
   'account',
   {
