@@ -101,6 +101,18 @@ export function persistFormDrafts() {
   }
 }
 
+/**
+ * Drops drafts saved by {@link persistFormDrafts}. Voluntary sign-out calls
+ * it so the next user of the tab does not get them; session expiry keeps them.
+ */
+export function clearPersistedFormDrafts() {
+  try {
+    window.sessionStorage.removeItem(PERSISTED_DRAFTS_KEY)
+  } catch {
+    // Storage may be unavailable; nothing was saved then.
+  }
+}
+
 /** Moves drafts saved by {@link persistFormDrafts} back into the forms. */
 export function restorePersistedFormDrafts() {
   let raw: string | null = null

@@ -5,6 +5,7 @@ import {
   expect,
   expenseRow,
   expenseRows,
+  isDeleteExpenseBody,
   openJournal,
   reloadPage,
   submitExpense,
@@ -126,8 +127,7 @@ test.describe('Records that are still being saved', () => {
           isServerAction(
             response.request().method(),
             response.request().headers()
-          ) &&
-          /^\["[0-9a-f-]{36}"\]$/.test(response.request().postData() ?? ''),
+          ) && isDeleteExpenseBody(response.request().postData() ?? ''),
         { timeout: 20_000 }
       )
       await confirmDelete(page, expenseRow(page, description, amount))

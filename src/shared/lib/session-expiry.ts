@@ -9,11 +9,17 @@ export const SESSION_EXPIRED_REASON = 'session-expired'
 let redirecting = false
 
 /**
- * Whether the page is leaving for the login page after the session expired.
- * The unsaved-changes guard stays silent then: the drafts are already kept.
+ * Whether the page is leaving for the login page: the session expired (the
+ * drafts are already kept) or the user signed out (the drafts are dropped by
+ * choice). The unsaved-changes guard stays silent then.
  */
 export function isLeavingForLogin(): boolean {
   return redirecting
+}
+
+/** Voluntary sign-out: the next page load must not ask to stay. */
+export function markLeavingForLogin() {
+  redirecting = true
 }
 
 /** For tests. */

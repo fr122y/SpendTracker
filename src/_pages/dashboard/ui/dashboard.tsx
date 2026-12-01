@@ -1,18 +1,22 @@
 'use client'
 
+import { useExpenseDeletesOwner } from '@/entities/expense'
 import { EmailVerificationBanner } from '@/features/auth'
 import { CalculatorLauncherDynamic } from '@/features/calculator'
 import { DashboardGrid } from '@/widgets/dashboard-grid'
 import { DashboardHeader } from '@/widgets/dashboard-header'
 
 interface DashboardProps {
+  /** The signed-in user; scopes deferred expense deletes kept in storage. */
+  userId?: string
   emailVerification?: {
     requiresVerification: boolean
     email?: string
   }
 }
 
-export function Dashboard({ emailVerification }: DashboardProps) {
+export function Dashboard({ emailVerification, userId }: DashboardProps) {
+  useExpenseDeletesOwner(userId)
   return (
     // Phones scroll the page as a whole; on wider screens the dashboard fills the
     // screen and its columns scroll on their own.

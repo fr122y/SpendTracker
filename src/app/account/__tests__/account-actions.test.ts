@@ -1,12 +1,14 @@
 import bcrypt from 'bcryptjs'
 
 const mockSignOut = jest.fn()
+const mockRevokeCurrentSession = jest.fn()
 const mockAuth = jest.fn()
 const mockAuthFresh = jest.fn()
 const mockUnstableUpdate = jest.fn()
 const mockKeepCurrentSession = jest.fn()
 const NEXT_VERSION = { sql: 'sessionVersion + 1' }
 const mockRevalidatePath = jest.fn()
+const mockRedirect = jest.fn()
 const mockLimit = jest.fn()
 const mockUpdateWhere = jest.fn()
 const mockSet = jest.fn(() => ({ where: mockUpdateWhere }))
@@ -17,12 +19,18 @@ jest.mock('@/shared/auth', () => ({
   keepCurrentSessionAfterVersionBump: (...args: unknown[]) =>
     mockKeepCurrentSession(...args),
   nextSessionVersion: () => NEXT_VERSION,
+  revokeCurrentSession: (...args: unknown[]) =>
+    mockRevokeCurrentSession(...args),
   signOut: (...args: unknown[]) => mockSignOut(...args),
   unstable_update: (...args: unknown[]) => mockUnstableUpdate(...args),
 }))
 
 jest.mock('next/cache', () => ({
   revalidatePath: (...args: unknown[]) => mockRevalidatePath(...args),
+}))
+
+jest.mock('next/navigation', () => ({
+  redirect: (...args: unknown[]) => mockRedirect(...args),
 }))
 
 jest.mock('@/shared/db', () => ({
@@ -38,6 +46,7 @@ jest.mock('@/shared/db', () => ({
 import {
   changeAccountPassword,
   signOutCurrentUser,
+  signOutCurrentUserFallback,
   updateAccountName,
 } from '../actions'
 
@@ -57,10 +66,56 @@ beforeEach(() => {
 })
 
 describe('signOutCurrentUser', () => {
-  it('signs out and redirects to login', async () => {
-    await signOutCurrentUser()
+  beforeEach(() => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+  })
 
-    expect(mockSignOut).toHaveBeenCalledWith({ redirectTo: '/login' })
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  it('ends the session on the server, then clears the cookie without a redirect', async () => {
+    const order: string[] = []
+    mockRevokeCurrentSession.mockImplementation(async () => {
+      order.push('revoke')
+    })
+    mockSignOut.mockImplementation(async () => {
+      order.push('signOut')
+    })
+
+    await expect(signOutCurrentUser()).resolves.toEqual({ ok: true })
+
+    expect(order).toEqual(['revoke', 'signOut'])
+    expect(mockSignOut).toHaveBeenCalledWith({ redirect: false })
+  })
+
+  it('keeps the user signed in with an error when the revocation is not recorded', async () => {
+    mockRevokeCurrentSession.mockRejectedValue(new Error('db down'))
+
+    await expect(signOutCurrentUser()).resolves.toEqual({
+      ok: false,
+      error: 'Не удалось выйти — попробуйте ещё раз',
+    })
+
+    expect(mockSignOut).not.toHaveBeenCalled()
+  })
+
+  it('reports success when only the cookie clearing fails after the revocation', async () => {
+    mockRevokeCurrentSession.mockResolvedValue(undefined)
+    mockSignOut.mockRejectedValue(new Error('cookies'))
+
+    await expect(signOutCurrentUser()).resolves.toEqual({ ok: true })
+  })
+
+  it('redirects a pre-hydration sign-out to /login, or back with the error', async () => {
+    mockRevokeCurrentSession.mockResolvedValue(undefined)
+    await signOutCurrentUserFallback()
+    expect(mockRedirect).toHaveBeenLastCalledWith('/login')
+
+    mockRevokeCurrentSession.mockRejectedValue(new Error('db down'))
+    await signOutCurrentUserFallback()
+    expect(mockRedirect).toHaveBeenLastCalledWith('/account?signOutFailed=1')
+    expect(mockSignOut).toHaveBeenCalledTimes(1)
   })
 })
 

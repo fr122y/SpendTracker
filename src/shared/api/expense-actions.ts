@@ -288,7 +288,36 @@ export async function addExpense(input: AddExpenseInput): Promise<Expense> {
 
 export type { DeleteExpenseResult } from './expense-delete'
 
-export async function deleteExpense(id: string): Promise<DeleteExpenseResult> {
+/**
+ * Options of `deleteExpense`. `ownerId` names the user the page made the
+ * delete for; it can only refuse, never grant: the session user is still the
+ * one checked against the record.
+ */
+export interface DeleteExpenseOptions {
+  ownerId?: string | null
+}
+
+/**
+ * `owner_mismatch`: the session belongs to another user than `ownerId`;
+ * `unauthorized`: no session while `ownerId` was given. Nothing is deleted in
+ * either case, and the page keeps the delete for its owner's next sign-in.
+ */
+export type DeleteExpenseActionResult =
+  | DeleteExpenseResult
+  | { status: 'owner_mismatch' }
+  | { status: 'unauthorized' }
+
+export async function deleteExpense(
+  id: string,
+  options: DeleteExpenseOptions = {}
+): Promise<DeleteExpenseActionResult> {
+  const expectedOwner = options?.ownerId
+  if (expectedOwner) {
+    const session = await auth()
+    const sessionUser = session?.user?.id
+    if (!sessionUser) return { status: 'unauthorized' }
+    if (sessionUser !== expectedOwner) return { status: 'owner_mismatch' }
+  }
   const userId = await getUserId()
   if (isUnsavedRecordId(id)) return { status: 'deleted' }
   return deleteExpenseForUser(id, userId)

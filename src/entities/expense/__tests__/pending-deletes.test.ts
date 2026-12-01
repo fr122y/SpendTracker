@@ -4,21 +4,26 @@ import { resetPendingIds, trackPendingId } from '@/shared/lib/pending-ids'
 
 import {
   EXPENSE_FLUSH_DELETES_URL,
+  ExpenseDeleteNotOwnedError,
   flushExpenseDeletesOnHide,
   PENDING_EXPENSE_DELETES_STORAGE_KEY,
   recoverExpenseDeletes,
   resetPendingExpenseDeletes,
   scheduleExpenseDelete,
+  setExpenseDeletesOwner,
+  FOREIGN_DELETE_MAX_AGE_MS,
   undoExpenseDelete,
   usePendingExpenseDeleteIds,
 } from '../model/pending-deletes'
 
 const ID = '11111111-1111-4111-8111-111111111111'
 const OTHER = '22222222-2222-4222-8222-222222222222'
+const USER_A = 'user-a'
+const USER_B = 'user-b'
 
 const fetchMock = jest.fn()
 
-function stored(): { id: string; dueAt: number }[] {
+function stored(): { id: string; dueAt: number; ownerId?: string }[] {
   return JSON.parse(
     window.localStorage.getItem(PENDING_EXPENSE_DELETES_STORAGE_KEY) ?? '[]'
   )
@@ -31,6 +36,8 @@ function sentIds(call = 0): string[] {
 describe('deferred expense deletes', () => {
   beforeEach(() => {
     resetPendingExpenseDeletes()
+    setExpenseDeletesOwner(USER_A)
+    window.localStorage.clear()
     resetPendingIds()
     fetchMock.mockReset()
     fetchMock.mockResolvedValue({ ok: true })
@@ -39,7 +46,9 @@ describe('deferred expense deletes', () => {
 
   it('stores a waiting delete until it is undone', () => {
     scheduleExpenseDelete(ID, jest.fn(), 5000)
-    expect(stored()).toEqual([{ id: ID, dueAt: expect.any(Number) }])
+    expect(stored()).toEqual([
+      { id: ID, dueAt: expect.any(Number), ownerId: USER_A },
+    ])
     expect(undoExpenseDelete(ID)).toBe(true)
     expect(stored()).toEqual([])
   })
@@ -99,7 +108,9 @@ describe('deferred expense deletes', () => {
     flushExpenseDeletesOnHide(jest.fn())
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
-    expect(stored()).toEqual([{ id: ID, dueAt: expect.any(Number) }])
+    expect(stored()).toEqual([
+      { id: ID, dueAt: expect.any(Number), ownerId: USER_A },
+    ])
 
     insert.resolve(ID)
 
@@ -120,8 +131,8 @@ describe('deferred expense deletes', () => {
     window.localStorage.setItem(
       PENDING_EXPENSE_DELETES_STORAGE_KEY,
       JSON.stringify([
-        { id: ID, dueAt: now - 1 },
-        { id: OTHER, dueAt: now + 4000 },
+        { id: ID, dueAt: now - 1, ownerId: USER_A },
+        { id: OTHER, dueAt: now + 4000, ownerId: USER_A },
       ])
     )
     const onConfirmed = jest.fn()
@@ -138,7 +149,9 @@ describe('deferred expense deletes', () => {
     expect(onConfirmed).toHaveBeenCalledWith([ID])
     expect(result.current.has(ID)).toBe(false)
     // Another tab's delete inside its undo window is left to that tab.
-    expect(stored()).toEqual([{ id: OTHER, dueAt: now + 4000 }])
+    expect(stored()).toEqual([
+      { id: OTHER, dueAt: now + 4000, ownerId: USER_A },
+    ])
   })
 
   it('resends and hides on the next load a delete whose keepalive request has not returned', async () => {
@@ -147,11 +160,14 @@ describe('deferred expense deletes', () => {
     const scheduledAt = Date.now()
     scheduleExpenseDelete(ID, jest.fn(), 5000)
     flushExpenseDeletesOnHide(jest.fn())
-    expect(stored()).toEqual([{ id: ID, dueAt: expect.any(Number) }])
+    expect(stored()).toEqual([
+      { id: ID, dueAt: expect.any(Number), ownerId: USER_A },
+    ])
     expect(stored()[0].dueAt).toBeLessThan(scheduledAt + 5000)
 
     // Reload inside the original undo window.
     resetPendingExpenseDeletes()
+    setExpenseDeletesOwner(USER_A)
     let finish!: (value: { ok: boolean }) => void
     fetchMock.mockImplementationOnce(
       () =>
@@ -176,22 +192,183 @@ describe('deferred expense deletes', () => {
     fetchMock.mockRejectedValue(new Error('offline'))
     window.localStorage.setItem(
       PENDING_EXPENSE_DELETES_STORAGE_KEY,
-      JSON.stringify([{ id: ID, dueAt: 0 }])
+      JSON.stringify([{ id: ID, dueAt: 0, ownerId: USER_A }])
     )
     const onConfirmed = jest.fn()
     recoverExpenseDeletes(onConfirmed)
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
     expect(onConfirmed).not.toHaveBeenCalled()
-    expect(stored()).toEqual([{ id: ID, dueAt: 0 }])
+    expect(stored()).toEqual([{ id: ID, dueAt: 0, ownerId: USER_A }])
   })
 
   it('recovers once per page', () => {
     window.localStorage.setItem(
       PENDING_EXPENSE_DELETES_STORAGE_KEY,
-      JSON.stringify([{ id: ID, dueAt: 0 }])
+      JSON.stringify([{ id: ID, dueAt: 0, ownerId: USER_A }])
     )
     recoverExpenseDeletes(jest.fn())
     recoverExpenseDeletes(jest.fn())
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  describe('owner scoping', () => {
+    function seed(items: unknown) {
+      window.localStorage.setItem(
+        PENDING_EXPENSE_DELETES_STORAGE_KEY,
+        JSON.stringify(items)
+      )
+    }
+
+    it("leaves another user's deletes unsent and stored, and recovers them for their owner", async () => {
+      const now = Date.now()
+      seed([
+        { id: ID, dueAt: now - 1, ownerId: USER_A },
+        { id: OTHER, dueAt: now - 1, ownerId: USER_B },
+      ])
+      resetPendingExpenseDeletes()
+      setExpenseDeletesOwner(USER_B)
+      const onConfirmed = jest.fn()
+      recoverExpenseDeletes(onConfirmed, now)
+      expect(sentIds()).toEqual([OTHER])
+      await waitFor(() => expect(onConfirmed).toHaveBeenCalledWith([OTHER]))
+      expect(stored()).toEqual([{ id: ID, dueAt: now - 1, ownerId: USER_A }])
+
+      resetPendingExpenseDeletes()
+      setExpenseDeletesOwner(USER_A)
+      recoverExpenseDeletes(onConfirmed, now)
+      expect(sentIds(1)).toEqual([ID])
+      await waitFor(() => expect(stored()).toEqual([]))
+    })
+
+    it("does not touch another user's entries when the current user schedules, undoes or flushes", async () => {
+      const now = Date.now()
+      const foreign = { id: OTHER, dueAt: now + 4000, ownerId: USER_A }
+      seed([foreign])
+      setExpenseDeletesOwner(USER_B)
+      scheduleExpenseDelete(OTHER, jest.fn(), 5000)
+      expect(stored()).toEqual([
+        foreign,
+        { id: OTHER, dueAt: expect.any(Number), ownerId: USER_B },
+      ])
+      undoExpenseDelete(OTHER)
+      expect(stored()).toEqual([foreign])
+
+      scheduleExpenseDelete(ID, jest.fn(), 5000)
+      flushExpenseDeletesOnHide(jest.fn())
+      expect(sentIds()).toEqual([ID])
+      await waitFor(() => expect(stored()).toEqual([foreign]))
+    })
+
+    it('recovers, sends and erases nothing while the user is unknown', async () => {
+      seed([{ id: ID, dueAt: 0, ownerId: USER_A }])
+      setExpenseDeletesOwner(null)
+      recoverExpenseDeletes(jest.fn())
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(stored()).toEqual([{ id: ID, dueAt: 0, ownerId: USER_A }])
+
+      setExpenseDeletesOwner(USER_A)
+      recoverExpenseDeletes(jest.fn())
+      expect(sentIds()).toEqual([ID])
+    })
+
+    it('never sends old-format entries without an owner and drops them', () => {
+      seed([{ id: ID, dueAt: 0 }])
+      recoverExpenseDeletes(jest.fn())
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(stored()).toEqual([])
+    })
+
+    it("drops another user's entries past the maximum age, but not the current user's", () => {
+      const now = Date.now()
+      const old = now - FOREIGN_DELETE_MAX_AGE_MS - 1
+      const recent = { id: OTHER, dueAt: now - 1000, ownerId: USER_B }
+      seed([{ id: ID, dueAt: old, ownerId: USER_B }, recent])
+      setExpenseDeletesOwner(USER_A)
+      recoverExpenseDeletes(jest.fn(), now)
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(stored()).toEqual([recent])
+
+      seed([{ id: ID, dueAt: old, ownerId: USER_A }])
+      resetPendingExpenseDeletes()
+      setExpenseDeletesOwner(USER_A)
+      recoverExpenseDeletes(jest.fn(), now)
+      expect(sentIds()).toEqual([ID])
+    })
+
+    it.each(['not json', '{"a":1}', '[null,1,"x",{"id":5}]'])(
+      'reads malformed storage %s without throwing',
+      (raw) => {
+        window.localStorage.setItem(PENDING_EXPENSE_DELETES_STORAGE_KEY, raw)
+        expect(() => recoverExpenseDeletes(jest.fn())).not.toThrow()
+        expect(fetchMock).not.toHaveBeenCalled()
+      }
+    )
+  })
+
+  describe('server refusal', () => {
+    it('sends the owner with the keepalive flush and keeps entries on 409 or 401', async () => {
+      for (const status of [409, 401]) {
+        resetPendingExpenseDeletes()
+        setExpenseDeletesOwner(USER_A)
+        fetchMock.mockReset()
+        fetchMock.mockResolvedValue({ ok: false, status })
+        const commit = jest
+          .fn()
+          .mockRejectedValue(new ExpenseDeleteNotOwnedError())
+        scheduleExpenseDelete(ID, commit, 5000)
+        flushExpenseDeletesOnHide(jest.fn())
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+          ids: [ID],
+          ownerId: USER_A,
+        })
+        await waitFor(() => expect(commit).toHaveBeenCalledWith(USER_A))
+        await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+        expect(stored()).toEqual([
+          { id: ID, dueAt: expect.any(Number), ownerId: USER_A },
+        ])
+      }
+    })
+
+    it('keeps the entry when the timer commit is refused for its owner', async () => {
+      jest.useFakeTimers()
+      const commit = jest
+        .fn()
+        .mockRejectedValue(new ExpenseDeleteNotOwnedError())
+      scheduleExpenseDelete(ID, commit, 5000)
+      await act(async () => {
+        jest.advanceTimersByTime(5000)
+      })
+      jest.useRealTimers()
+      expect(commit).toHaveBeenCalledWith(USER_A)
+      expect(stored()).toEqual([
+        { id: ID, dueAt: expect.any(Number), ownerId: USER_A },
+      ])
+    })
+
+    it('forgets the entry after any other commit failure, as before', async () => {
+      jest.useFakeTimers()
+      const commit = jest.fn().mockRejectedValue(new Error('rolled back'))
+      scheduleExpenseDelete(ID, commit, 5000)
+      await act(async () => {
+        jest.advanceTimersByTime(5000)
+      })
+      jest.useRealTimers()
+      expect(stored()).toEqual([])
+    })
+
+    it('keeps recovered entries on a refused resend and sends the owner', async () => {
+      fetchMock.mockResolvedValue({ ok: false, status: 409 })
+      const entry = { id: ID, dueAt: 0, ownerId: USER_A }
+      window.localStorage.setItem(
+        PENDING_EXPENSE_DELETES_STORAGE_KEY,
+        JSON.stringify([entry])
+      )
+      const onConfirmed = jest.fn()
+      recoverExpenseDeletes(onConfirmed)
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body).ownerId).toBe(USER_A)
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+      expect(onConfirmed).not.toHaveBeenCalled()
+      expect(stored()).toEqual([entry])
+    })
   })
 })

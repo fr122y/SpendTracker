@@ -275,7 +275,9 @@ export async function revokeSession(
 
   const expiresAt = new Date(lifetimeEnd(token, now))
 
+  // Marked only after the write: a failed revocation leaves the session
+  // valid on every instance, this one included.
+  await insertRevokedSession(token.sid, token.id, expiresAt)
   adoptedVersions.delete(token.sid)
   rememberRejected(token, now)
-  await insertRevokedSession(token.sid, token.id, expiresAt)
 }

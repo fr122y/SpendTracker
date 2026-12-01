@@ -16,5 +16,10 @@ export default async function Home() {
 
   const emailVerification = await getCurrentEmailVerificationStatus()
 
-  return <DashboardDynamic emailVerification={emailVerification} />
+  return (
+    <DashboardDynamic
+      emailVerification={emailVerification}
+      userId={session.user.id}
+    />
+  )
 }

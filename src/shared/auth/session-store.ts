@@ -56,9 +56,14 @@ export async function insertRevokedSession(
     .onConflictDoNothing()
   // Rows expire by the database clock, tokens by the app clock: an app clock
   // behind the database may accept a revoked token for that drift at day 90.
-  await db
-    .delete(revokedSessions)
-    .where(lt(revokedSessions.expiresAt, sql`now()`))
+  // Best effort: the revocation above is recorded whatever happens here.
+  try {
+    await db
+      .delete(revokedSessions)
+      .where(lt(revokedSessions.expiresAt, sql`now()`))
+  } catch (error) {
+    console.error('[auth] revoked sessions cleanup failed', error)
+  }
 }
 
 /** Every token of the user issued before this call stops working. */
