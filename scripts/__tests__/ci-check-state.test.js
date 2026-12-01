@@ -126,11 +126,16 @@ describe('classify', () => {
       expect(state.state).toBe('running')
     })
 
-    it('keeps a 14-minute test step running under the 15-minute default', () => {
-      expect(DEFAULTS.expected).toBe(15)
+    it('uses an 8-minute default, about twice the test time of a shard', () => {
+      expect(DEFAULTS.expected).toBe(8)
       const fx = inProgress()
-      const state = classify(fx.run, fx.jobs, at('2026-10-19T16:22:00Z'))
-      expect(state.state).toBe('running')
+      expect(classify(fx.run, fx.jobs, at('2026-10-19T16:22:00Z')).state).toBe(
+        'stuck-running'
+      )
+      expect(
+        classify(fx.run, fx.jobs, at('2026-10-19T16:22:00Z'), { expected: 15 })
+          .state
+      ).toBe('running')
     })
 
     it('reports stuck-running past the expected time', () => {
@@ -242,5 +247,327 @@ describe('parseArgs', () => {
     expect(() => parseArgs(['109', '--nope'])).toThrow('unknown option')
     expect(() => parseArgs(['109', '--timeout', '0'])).toThrow('positive')
     expect(() => parseArgs(['main'])).toThrow('not a PR number')
+  })
+})
+
+describe('classify a sharded run', () => {
+  const T0 = '2026-11-20T10:00:00Z'
+  const plus = (min) => new Date(Date.parse(T0) + min * 60000).toISOString()
+  const step = (name, status, conclusion, start, end) => ({
+    name,
+    status,
+    conclusion,
+    started_at: start === null ? null : plus(start),
+    completed_at: end === null ? null : plus(end),
+  })
+  const run = (status = 'in_progress', conclusion = null) => ({
+    id: 7,
+    run_attempt: 1,
+    head_sha: 'abc1234',
+    status,
+    conclusion,
+    created_at: T0,
+  })
+  /** A shard job; `test` is the test step state. */
+  function shard(k, test, { id = 100 + k, jobStatus } = {}) {
+    const name = `e2e-shard ${k}/3`
+    if (test === 'queued') {
+      return {
+        id,
+        name,
+        status: 'queued',
+        conclusion: null,
+        started_at: null,
+        steps: [],
+      }
+    }
+    if (test === 'skipped-job') {
+      return {
+        id,
+        name,
+        status: 'completed',
+        conclusion: 'skipped',
+        started_at: null,
+        steps: [],
+      }
+    }
+    const steps = [step('Require e2e secrets', 'completed', 'success', 1, 1)]
+    const done = (c, end = 5) => step('Run e2e tests', 'completed', c, 2, end)
+    if (test === 'running')
+      steps.push(step('Run e2e tests', 'in_progress', null, 2, null))
+    else if (test === 'superseded')
+      steps.push(step('Run e2e tests', 'completed', 'skipped', null, null))
+    else steps.push(done(test))
+    if (test !== 'running')
+      steps.push(step('Complete job', 'completed', 'success', 5, 5))
+    const finished = test !== 'running'
+    const status = jobStatus ?? (finished ? 'completed' : 'in_progress')
+    const conclusion =
+      status !== 'completed'
+        ? null
+        : test === 'failure'
+          ? 'failure'
+          : test === 'cancelled'
+            ? 'cancelled'
+            : 'success'
+    return { id, name, status, conclusion, started_at: plus(1), steps }
+  }
+  const slot = {
+    id: 1,
+    name: 'slot',
+    status: 'completed',
+    conclusion: 'success',
+    started_at: T0,
+    steps: [step('Pick the CI slots', 'completed', 'success', 0, 0)],
+  }
+  const aggregate = (status = 'queued', conclusion = null) => ({
+    id: 2,
+    name: 'e2e',
+    status,
+    conclusion,
+    started_at: null,
+    steps: [],
+  })
+
+  it('reports queued while no shard has started', () => {
+    const jobs = [
+      slot,
+      shard(1, 'queued'),
+      shard(2, 'queued'),
+      shard(3, 'queued'),
+      aggregate(),
+    ]
+    expect(classify(run(), jobs, Date.parse(plus(1))).state).toBe('queued')
+  })
+
+  it('reports queued while only the slot job exists', () => {
+    expect(classify(run(), [slot], Date.parse(plus(1))).state).toBe('queued')
+  })
+
+  it('reports running while one shard tests and another waits for its slot', () => {
+    const jobs = [
+      slot,
+      shard(1, 'success'),
+      shard(2, 'running'),
+      shard(3, 'queued'),
+      aggregate(),
+    ]
+    const state = classify(run(), jobs, Date.parse(plus(5)))
+    expect(state.state).toBe('running')
+    expect(state.message).toContain('e2e-shard 2/3')
+    expect(state.jobId).toBe(102)
+    expect(state.shards).toHaveLength(3)
+  })
+
+  it('reports queued when a shard waits for its slot after the others finished', () => {
+    const jobs = [
+      slot,
+      shard(1, 'success'),
+      shard(2, 'success'),
+      shard(3, 'queued'),
+      aggregate(),
+    ]
+    const state = classify(run(), jobs, Date.parse(plus(6)))
+    expect(state.state).toBe('queued')
+    expect(state.message).toContain('e2e-shard 3/3')
+  })
+
+  it('applies --expected to each shard', () => {
+    const jobs = [
+      slot,
+      shard(1, 'running'),
+      shard(2, 'running'),
+      shard(3, 'running'),
+      aggregate(),
+    ]
+    expect(classify(run(), jobs, Date.parse(plus(9))).state).toBe('running')
+    const state = classify(run(), jobs, Date.parse(plus(11)))
+    expect(state.state).toBe('stuck-running')
+    expect(state.elapsed).toBe(9)
+  })
+
+  it('reports a failed shard as finishing, then failed with its step', () => {
+    const jobs = [
+      slot,
+      shard(1, 'success'),
+      shard(2, 'failure'),
+      shard(3, 'running'),
+      aggregate(),
+    ]
+    expect(classify(run(), jobs, Date.parse(plus(6))).state).toBe('running')
+    const done = [
+      slot,
+      shard(1, 'success'),
+      shard(2, 'failure'),
+      shard(3, 'success'),
+      aggregate('completed', 'failure'),
+    ]
+    const state = classify(
+      run('completed', 'failure'),
+      done,
+      Date.parse(plus(8))
+    )
+    expect(state.state).toBe('failed')
+    expect(state.jobId).toBe(102)
+    expect(state.failedStep.name).toBe('Run e2e tests')
+  })
+
+  it('reports stuck-after-pass when every shard passed long ago', () => {
+    const jobs = [
+      slot,
+      shard(1, 'success'),
+      shard(2, 'success', { jobStatus: 'in_progress' }),
+      shard(3, 'success'),
+      aggregate(),
+    ]
+    expect(classify(run(), jobs, Date.parse(plus(6))).state).toBe('running')
+    const state = classify(run(), jobs, Date.parse(plus(9)))
+    expect(state.state).toBe('stuck-after-pass')
+    expect(state.jobIds).toEqual([101, 102, 103])
+  })
+
+  it('treats a superseded shard as passed', () => {
+    const jobs = [
+      slot,
+      shard(1, 'superseded'),
+      shard(2, 'superseded'),
+      shard(3, 'superseded'),
+      aggregate(),
+    ]
+    expect(classify(run(), jobs, Date.parse(plus(9))).state).toBe('running')
+    expect(classify(run(), jobs, Date.parse(plus(21))).state).toBe(
+      'stuck-after-pass'
+    )
+  })
+
+  it('reports cancelled-after-pass and cancelled by shard', () => {
+    const green = [
+      slot,
+      shard(1, 'success'),
+      shard(2, 'success'),
+      shard(3, 'success'),
+    ]
+    expect(
+      classify(run('completed', 'cancelled'), green, Date.parse(plus(30))).state
+    ).toBe('cancelled-after-pass')
+    const hung = [
+      slot,
+      shard(1, 'success'),
+      shard(2, 'cancelled'),
+      shard(3, 'success'),
+    ]
+    const state = classify(
+      run('completed', 'cancelled'),
+      hung,
+      Date.parse(plus(30))
+    )
+    expect(state.state).toBe('cancelled')
+    expect(state.message).toContain('e2e-shard 2/3')
+    const partly = [
+      slot,
+      shard(1, 'success'),
+      shard(2, 'success'),
+      shard(3, 'queued'),
+    ]
+    expect(
+      classify(run('completed', 'cancelled'), partly, Date.parse(plus(30)))
+        .state
+    ).toBe('cancelled')
+    const none = [
+      slot,
+      shard(1, 'queued'),
+      shard(2, 'queued'),
+      shard(3, 'queued'),
+    ]
+    expect(
+      classify(run('completed', 'cancelled'), none, Date.parse(plus(30))).state
+    ).toBe('cancelled-in-queue')
+  })
+
+  it('reports a docs-only run as finishing, then passed', () => {
+    const jobs = [slot, shard(1, 'skipped-job'), aggregate('in_progress')]
+    expect(classify(run(), jobs, Date.parse(plus(1))).state).toBe('running')
+    const done = [
+      slot,
+      shard(1, 'skipped-job'),
+      aggregate('completed', 'success'),
+    ]
+    expect(
+      classify(run('completed', 'success'), done, Date.parse(plus(2))).state
+    ).toBe('passed')
+  })
+
+  it('reports a failed slot job step', () => {
+    const bad = {
+      ...slot,
+      conclusion: 'failure',
+      steps: [step('Pick the CI slots', 'completed', 'failure', 0, 0)],
+    }
+    const jobs = [
+      bad,
+      shard(1, 'skipped-job'),
+      aggregate('completed', 'failure'),
+    ]
+    const state = classify(
+      run('completed', 'failure'),
+      jobs,
+      Date.parse(plus(2))
+    )
+    expect(state.state).toBe('failed')
+    expect(state.failedStep.name).toBe('Pick the CI slots')
+    expect(state.jobId).toBe(1)
+  })
+
+  it('keeps running while the e2e job waits after the shards passed', () => {
+    const green = [
+      slot,
+      shard(1, 'success'),
+      shard(2, 'success'),
+      shard(3, 'success'),
+    ]
+    const queued = classify(
+      run(),
+      [...green, aggregate()],
+      Date.parse(plus(10))
+    )
+    expect(queued.state).toBe('running')
+    expect(queued.message).toContain('queued')
+    const late = classify(run(), [...green, aggregate()], Date.parse(plus(21)))
+    expect(late.state).toBe('stuck-after-pass')
+  })
+
+  it('reports passed once the e2e job and run succeed', () => {
+    const jobs = [
+      slot,
+      shard(1, 'success'),
+      shard(2, 'success'),
+      shard(3, 'success'),
+      aggregate('completed', 'success'),
+    ]
+    expect(
+      classify(run('completed', 'success'), jobs, Date.parse(plus(7))).state
+    ).toBe('passed')
+  })
+
+  it('reports failed when the e2e job fails after the shards passed', () => {
+    const agg = {
+      ...aggregate('completed', 'failure'),
+      steps: [step('Check the shard results', 'completed', 'failure', 6, 6)],
+    }
+    const jobs = [
+      slot,
+      shard(1, 'success'),
+      shard(2, 'success'),
+      shard(3, 'success'),
+      agg,
+    ]
+    const state = classify(
+      run('completed', 'failure'),
+      jobs,
+      Date.parse(plus(7))
+    )
+    expect(state.state).toBe('failed')
+    expect(state.failedStep.name).toBe('Check the shard results')
+    expect(state.jobId).toBe(2)
   })
 })
