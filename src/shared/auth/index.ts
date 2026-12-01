@@ -3,13 +3,14 @@ import 'server-only'
 import { DrizzleAdapter } from '@auth/drizzle-adapter'
 import bcrypt from 'bcryptjs'
 import { eq } from 'drizzle-orm'
-import NextAuth from 'next-auth'
+import NextAuth, { CredentialsSignin } from 'next-auth'
 import Credentials from 'next-auth/providers/credentials'
 import Google from 'next-auth/providers/google'
 
 import { accounts, db, sessions, users, verificationTokens } from '@/shared/db'
 
 import authConfig from './config'
+import { clearRateLimit, consumeRateLimit, RATE_LIMITS } from './rate-limit'
 import { seedUserDefaults } from './seed-defaults'
 import {
   forgetUserSessionChecks,
@@ -18,8 +19,18 @@ import {
   validateSessionToken,
   withSessionCheck,
 } from './session-revocation'
+import { SIGN_IN_RATE_LIMITED_CODE } from './sign-in-errors'
 
 import type { Session } from 'next-auth'
+
+/** Too many failed sign-ins for this email; the form shows its own message. */
+class RateLimitedSignin extends CredentialsSignin {
+  code = SIGN_IN_RATE_LIMITED_CODE
+}
+
+function logRateLimitFailure(error: unknown): void {
+  console.error('[auth] sign-in rate limit failed', error)
+}
 
 export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
   ...authConfig,
@@ -42,6 +53,21 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
           return null
         }
 
+        // Count the attempt first, atomically, so parallel guesses cannot
+        // all pass a read-only check. Unknown emails count like known ones.
+        // Fails closed: without a working counter nobody signs in.
+        let allowed: boolean
+        try {
+          ;({ allowed } = await consumeRateLimit(RATE_LIMITS.login, email))
+        } catch (error) {
+          logRateLimitFailure(error)
+          return null
+        }
+
+        if (!allowed) {
+          throw new RateLimitedSignin()
+        }
+
         const [user] = await db
           .select()
           .from(users)
@@ -56,6 +82,13 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
 
         if (!isValid) {
           return null
+        }
+
+        // A failed reset of the counter must not block a correct password.
+        try {
+          await clearRateLimit(RATE_LIMITS.login, email)
+        } catch (error) {
+          logRateLimitFailure(error)
         }
 
         return {

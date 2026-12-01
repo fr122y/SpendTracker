@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { signIn } from 'next-auth/react'
 import { useEffect, useState } from 'react'
 
+import { SIGN_IN_RATE_LIMITED_CODE } from '@/shared/auth/sign-in-errors'
 import { NETWORK_ERROR_MESSAGE } from '@/shared/lib/network-error'
 import { isServerReachable } from '@/shared/lib/server-reachable'
 
@@ -62,7 +63,11 @@ export function CredentialsSignInForm({
     }
 
     if (result?.error) {
-      setError('Неверный email или пароль')
+      setError(
+        result.code === SIGN_IN_RATE_LIMITED_CODE
+          ? 'Слишком много попыток. Попробуйте через 15 минут.'
+          : 'Неверный email или пароль'
+      )
       setIsSubmitting(false)
       return
     }

@@ -25,6 +25,20 @@ const mockUpdate = jest.fn(() => ({ set: mockUpdateSet }))
 const mockInsertValues = jest.fn()
 const mockInsert = jest.fn(() => ({ values: mockInsertValues }))
 const mockTransaction = jest.fn()
+const mockConsumeRateLimit = jest.fn()
+const RESET_RULE = { bucket: 'password-reset', limit: 5, windowMs: 3_600_000 }
+const VERIFY_RULE = {
+  bucket: 'email-verification',
+  limit: 5,
+  windowMs: 3_600_000,
+}
+
+jest.mock('@/shared/auth/rate-limit', () => ({
+  get RATE_LIMITS() {
+    return { passwordReset: RESET_RULE, emailVerification: VERIFY_RULE }
+  },
+  consumeRateLimit: (...args: unknown[]) => mockConsumeRateLimit(...args),
+}))
 
 jest.mock('bcryptjs', () => ({
   __esModule: true,
@@ -112,6 +126,7 @@ describe('password reset actions', () => {
     console.error = jest.fn()
 
     mockHashPassword.mockResolvedValue('hashed-new-password')
+    mockConsumeRateLimit.mockResolvedValue({ allowed: true })
     mockAuth.mockResolvedValue(null)
     mockLimit.mockResolvedValue([])
     mockEnqueueAccountEmail.mockResolvedValue(undefined)
@@ -610,5 +625,108 @@ describe('password reset actions', () => {
       error: 'Пароль должен содержать минимум 8 символов',
     })
     expect(mockHashPassword).not.toHaveBeenCalled()
+  })
+
+  describe('rate limits', () => {
+    const UNVERIFIED_USER = {
+      id: 'user-1',
+      email: 'user@example.com',
+      password: 'hashed-password',
+      emailVerified: null,
+    }
+
+    it('counts every reset request by the normalised email, known or unknown', async () => {
+      mockLimit.mockResolvedValueOnce([])
+
+      await requestPasswordReset({ email: 'Nobody@Example.COM' })
+
+      expect(mockConsumeRateLimit).toHaveBeenCalledWith(
+        RESET_RULE,
+        'nobody@example.com'
+      )
+    })
+
+    it('answers a limited reset request exactly like a successful one and writes nothing', async () => {
+      mockLimit.mockResolvedValue([UNVERIFIED_USER])
+      const allowed = await requestPasswordReset({ email: 'user@example.com' })
+      jest.clearAllMocks()
+      mockLimit.mockResolvedValue([UNVERIFIED_USER])
+      mockConsumeRateLimit.mockResolvedValueOnce({ allowed: false })
+
+      const refused = await requestPasswordReset({ email: 'User@example.com' })
+
+      expect(refused).toEqual(allowed)
+      expect(refused).toEqual({
+        success: true,
+        message:
+          'Если аккаунт с таким email существует, мы отправили ссылку для сброса пароля.',
+      })
+      expect(mockSelect).not.toHaveBeenCalled()
+      expect(mockTransaction).not.toHaveBeenCalled()
+      expect(mockUpdate).not.toHaveBeenCalled()
+      expect(mockInsertValues).not.toHaveBeenCalled()
+      expect(mockEnqueueAccountEmail).not.toHaveBeenCalled()
+      expect(mockAfter).not.toHaveBeenCalled()
+    })
+
+    it('logs a counter failure and keeps the neutral answer without sending', async () => {
+      const failure = new Error('db down')
+      mockConsumeRateLimit.mockRejectedValueOnce(failure)
+      mockLimit.mockResolvedValue([UNVERIFIED_USER])
+
+      await expect(
+        requestPasswordReset({ email: 'user@example.com' })
+      ).resolves.toEqual({
+        success: true,
+        message:
+          'Если аккаунт с таким email существует, мы отправили ссылку для сброса пароля.',
+      })
+      expect(console.error).toHaveBeenCalledWith(
+        'Password reset request failed',
+        failure
+      )
+      expect(mockTransaction).not.toHaveBeenCalled()
+      expect(mockEnqueueAccountEmail).not.toHaveBeenCalled()
+    })
+
+    it('counts verification resends per signed-in user', async () => {
+      mockAuth.mockResolvedValueOnce({ user: { id: 'user-1' } })
+      mockLimit.mockResolvedValueOnce([UNVERIFIED_USER])
+
+      await resendEmailVerification()
+
+      expect(mockConsumeRateLimit).toHaveBeenCalledWith(VERIFY_RULE, 'user-1')
+    })
+
+    it('refuses a limited verification resend and sends nothing', async () => {
+      mockAuth.mockResolvedValueOnce({ user: { id: 'user-1' } })
+      mockLimit.mockResolvedValueOnce([UNVERIFIED_USER])
+      mockConsumeRateLimit.mockResolvedValueOnce({ allowed: false })
+
+      await expect(resendEmailVerification()).resolves.toEqual({
+        success: false,
+        error: 'Слишком много писем. Попробуйте позже',
+      })
+      expect(mockTransaction).not.toHaveBeenCalled()
+      expect(mockInsertValues).not.toHaveBeenCalled()
+      expect(mockEnqueueAccountEmail).not.toHaveBeenCalled()
+    })
+
+    it('returns the generic resend failure and logs when the counter throws', async () => {
+      const failure = new Error('db down')
+      mockAuth.mockResolvedValueOnce({ user: { id: 'user-1' } })
+      mockLimit.mockResolvedValueOnce([UNVERIFIED_USER])
+      mockConsumeRateLimit.mockRejectedValueOnce(failure)
+
+      await expect(resendEmailVerification()).resolves.toEqual({
+        success: false,
+        error: 'Не удалось отправить письмо. Попробуйте ещё раз',
+      })
+      expect(console.error).toHaveBeenCalledWith(
+        'Email verification resend failed',
+        failure
+      )
+      expect(mockEnqueueAccountEmail).not.toHaveBeenCalled()
+    })
   })
 })

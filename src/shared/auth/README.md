@@ -25,6 +25,7 @@ NextAuth v5 authentication with Google OAuth, credentials auth, and Drizzle adap
 - `session-revocation.ts`: session ids, versions, the 5-minute re-check, and
   revocation on sign-out (ADR 0004)
 - `session-store.ts`: the database queries behind it
+- `rate-limit.ts`: server-only fixed-window rate limits (sign-in, password reset, email verification) on the hashed-key `rate_limit_counter` table
 - `types.ts`: module augmentation for `session.user.id` and the JWT claims
 
 ## Account Emails

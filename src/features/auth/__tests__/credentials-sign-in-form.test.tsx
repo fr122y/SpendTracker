@@ -248,4 +248,49 @@ describe('CredentialsSignInForm', () => {
 
     expect(onSwitchToRegister).toHaveBeenCalledTimes(1)
   })
+
+  it('shows the too-many-attempts message when sign-in is rate limited', async () => {
+    mockSignIn.mockResolvedValueOnce({
+      error: 'CredentialsSignin',
+      code: 'rate_limited',
+      ok: false,
+    })
+
+    const user = userEvent.setup()
+    render(<CredentialsSignInForm />)
+
+    await user.type(screen.getByPlaceholderText('Email'), 'test@example.com')
+    await user.type(screen.getByPlaceholderText('Пароль'), 'password123')
+    await user.click(screen.getByRole('button', { name: 'Войти' }))
+
+    expect(
+      await screen.findByText(
+        'Слишком много попыток. Попробуйте через 15 минут.'
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText('Неверный email или пароль')
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Войти' })).toBeEnabled()
+    expect(mockReplace).not.toHaveBeenCalled()
+  })
+
+  it('keeps the wrong-credentials message for the default credentials code', async () => {
+    mockSignIn.mockResolvedValueOnce({
+      error: 'CredentialsSignin',
+      code: 'credentials',
+      ok: false,
+    })
+
+    const user = userEvent.setup()
+    render(<CredentialsSignInForm />)
+
+    await user.type(screen.getByPlaceholderText('Email'), 'test@example.com')
+    await user.type(screen.getByPlaceholderText('Пароль'), 'password123')
+    await user.click(screen.getByRole('button', { name: 'Войти' }))
+
+    expect(
+      await screen.findByText('Неверный email или пароль')
+    ).toBeInTheDocument()
+  })
 })

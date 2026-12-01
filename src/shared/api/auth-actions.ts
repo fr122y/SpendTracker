@@ -12,6 +12,7 @@ import {
   forgetUserSessionChecks,
   nextSessionVersion,
 } from '@/shared/auth'
+import { consumeRateLimit, RATE_LIMITS } from '@/shared/auth/rate-limit'
 import { seedUserDefaults } from '@/shared/auth/seed-defaults'
 import {
   db,
@@ -382,6 +383,15 @@ export async function resendEmailVerification(): Promise<ResendEmailVerification
   }
 
   try {
+    const { allowed } = await consumeRateLimit(
+      RATE_LIMITS.emailVerification,
+      user.id
+    )
+
+    if (!allowed) {
+      return { success: false, error: 'Слишком много писем. Попробуйте позже' }
+    }
+
     await issueEmailVerificationToken({ userId: user.id, email: user.email })
     return { success: true, message: EMAIL_VERIFICATION_RESEND_MESSAGE }
   } catch (error) {
@@ -469,6 +479,14 @@ export async function requestPasswordReset(formData: {
   const { email } = parsed.data
 
   try {
+    // Every request counts, known email or not. A refusal looks like success
+    // and leaves the user's live reset links alone.
+    const { allowed } = await consumeRateLimit(RATE_LIMITS.passwordReset, email)
+
+    if (!allowed) {
+      return { success: true, message: PASSWORD_RESET_SUCCESS_MESSAGE }
+    }
+
     const [user] = await db
       .select({
         id: users.id,
