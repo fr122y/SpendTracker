@@ -36,5 +36,5 @@
 ## 6. Проверка
 
 - [x] 6.1 `npm run spec:check` и `npm run validate`.
-- [ ] 6.2 E2E в CI зелёные.
-- [ ] 6.3 Ручная проверка на Preview: вход с `callbackUrl=/\evil.com` остаётся на сайте, `/login?callbackUrl=%2Faccount` возвращает на /account, иконки открываются без входа.
+- [x] 6.2 E2E в CI зелёные.
+- [x] 6.3 Ручная проверка на Preview: вход с `callbackUrl=/\evil.com` остаётся на сайте, `/login?callbackUrl=%2Faccount` возвращает на /account, иконки открываются без входа.
