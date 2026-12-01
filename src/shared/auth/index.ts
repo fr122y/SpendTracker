@@ -1,5 +1,7 @@
 import 'server-only'
 
+import { AsyncLocalStorage } from 'node:async_hooks'
+
 import { DrizzleAdapter } from '@auth/drizzle-adapter'
 import bcrypt from 'bcryptjs'
 import { eq } from 'drizzle-orm'
@@ -21,7 +23,11 @@ import {
 } from './session-revocation'
 import { SIGN_IN_RATE_LIMITED_CODE } from './sign-in-errors'
 
+import type { JWT } from '@auth/core/jwt'
 import type { Session } from 'next-auth'
+
+/** Receives the validated token of the request while `auth()` runs inside. */
+const tokenCapture = new AsyncLocalStorage<{ token: JWT | null }>()
 
 /** Too many failed sign-ins for this email; the form shows its own message. */
 class RateLimitedSignin extends CredentialsSignin {
@@ -148,7 +154,10 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
 
       // Node runtime only: the edge middleware uses `config.ts` without this
       // callback. `null` ends the session (signed out or password changed).
-      return validateSessionToken(token)
+      const validated = await validateSessionToken(token)
+      const capture = tokenCapture.getStore()
+      if (capture) capture.token = validated
+      return validated
     },
     session({ session, token }) {
       if (session.user && typeof token.id === 'string') {
@@ -159,6 +168,9 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
     },
   },
   events: {
+    // Second line only: Auth.js logs and swallows an error thrown here and
+    // clears the cookie anyway, so `revokeCurrentSession` runs first. A repeat
+    // revocation of the same session id is a no-op in the store.
     async signOut(message) {
       if ('token' in message) {
         await revokeSession(message.token)
@@ -198,6 +210,26 @@ export async function keepCurrentSessionAfterVersionBump(
 ): Promise<void> {
   forgetUserSessionChecks(userId)
   await withSessionCheck('adopt-version', () => unstable_update({}))
+}
+
+/**
+ * Ends the current browser's session on the server, retrying once. Throws
+ * when the revocation could not be recorded; the cookie is left untouched, so
+ * the caller can report it and keep the user signed in. A session that is
+ * already gone needs nothing.
+ */
+export async function revokeCurrentSession(): Promise<void> {
+  const capture: { token: JWT | null } = { token: null }
+  await tokenCapture.run(capture, () => authFresh())
+  const { token } = capture
+  if (!token) return
+
+  try {
+    await revokeSession(token)
+  } catch (error) {
+    console.error('[auth] sign-out revocation failed, retrying', error)
+    await revokeSession(token)
+  }
 }
 
 export { forgetUserSessionChecks, withSessionCheck } from './session-revocation'

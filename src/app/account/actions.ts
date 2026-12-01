@@ -3,6 +3,7 @@
 import bcrypt from 'bcryptjs'
 import { eq } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
 import { z } from 'zod'
 
 import {
@@ -10,6 +11,7 @@ import {
   authFresh,
   keepCurrentSessionAfterVersionBump,
   nextSessionVersion,
+  revokeCurrentSession,
   signOut,
   unstable_update,
 } from '@/shared/auth'
@@ -36,12 +38,40 @@ const changePasswordSchema = z
     message: 'Новый пароль должен отличаться от текущего',
   })
 
+export type SignOutResult = { ok: true } | { ok: false; error: string }
+
+const SIGN_OUT_ERROR = 'Не удалось выйти — попробуйте ещё раз'
+
 /**
- * Ends this browser's session on the server (Auth.js `events.signOut` revokes
- * its session id) and clears the cookie. Other devices stay signed in.
+ * Ends this browser's session on the server first (with one retry), then
+ * clears the cookie. If the revocation is not recorded, the cookie stays and
+ * the user stays signed in with an error. Other devices stay signed in. The
+ * client does a full page load of /login after `{ ok: true }`.
  */
-export async function signOutCurrentUser() {
-  await signOut({ redirectTo: '/login' })
+export async function signOutCurrentUser(): Promise<SignOutResult> {
+  try {
+    await revokeCurrentSession()
+  } catch (error) {
+    console.error('[account] sign-out failed', error)
+    return { ok: false, error: SIGN_OUT_ERROR }
+  }
+
+  try {
+    await signOut({ redirect: false })
+  } catch (error) {
+    // The token is already dead on the server; the client reloads /login.
+    console.error('[account] clearing the session cookie failed', error)
+  }
+  return { ok: true }
+}
+
+/**
+ * The same sign-out for a form submitted before hydration (native POST):
+ * the server redirects to /login, or back to /account with the error shown.
+ */
+export async function signOutCurrentUserFallback(): Promise<void> {
+  const result = await signOutCurrentUser()
+  redirect(result.ok ? '/login' : '/account?signOutFailed=1')
 }
 
 export async function updateAccountName(formData: {

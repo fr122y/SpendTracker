@@ -2,12 +2,15 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 
 import { authFresh, getAccountProfile } from '@/shared/auth'
-import { Button } from '@/shared/ui'
 
 import { AccountProfileSection, ChangePasswordForm } from './account-forms'
-import { signOutCurrentUser } from './actions'
+import { SignOutButton } from './sign-out-button'
 
-export default async function AccountPage() {
+export default async function AccountPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ signOutFailed?: string | string[] }>
+} = {}) {
   // Sensitive page: a signed-out or outdated session ends here at once.
   const session = await authFresh()
   const userId = session?.user?.id
@@ -69,11 +72,11 @@ export default async function AccountPage() {
               </p>
             </div>
 
-            <form action={signOutCurrentUser}>
-              <Button type="submit" variant="danger">
-                Выйти
-              </Button>
-            </form>
+            <SignOutButton
+              failedBeforeHydration={
+                (await searchParams)?.signOutFailed !== undefined
+              }
+            />
           </div>
         </div>
       </section>

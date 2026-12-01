@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 
 import {
   PERSISTED_DRAFTS_KEY,
+  clearPersistedFormDrafts,
   hasUnsavedFormInput,
   holdSubmittedDraft,
   persistFormDrafts,
@@ -104,5 +105,18 @@ describe('form draft persistence', () => {
     restorePersistedFormDrafts()
     const { result } = renderForm()
     expect(result.current.description).toBe('')
+  })
+
+  it('clears persisted drafts so nothing is restored afterwards', () => {
+    const first = renderForm()
+    act(() => first.result.current.setDescription('Кофе'))
+    persistFormDrafts()
+    first.unmount()
+    resetFormDrafts()
+
+    clearPersistedFormDrafts()
+
+    expect(window.sessionStorage.getItem(PERSISTED_DRAFTS_KEY)).toBeNull()
+    expect(renderForm().result.current.description).toBe('')
   })
 })

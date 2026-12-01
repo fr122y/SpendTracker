@@ -43,7 +43,11 @@ jest.mock('next-auth', () => {
 import NextAuth from 'next-auth'
 
 import { SESSION_MAX_LIFETIME_MS } from '../config'
-import { authFresh, keepCurrentSessionAfterVersionBump } from '../index'
+import {
+  authFresh,
+  keepCurrentSessionAfterVersionBump,
+  revokeCurrentSession,
+} from '../index'
 import {
   resetSessionChecks,
   SESSION_RECHECK_MS,
@@ -319,6 +323,90 @@ describe('signOut event', () => {
     await capturedConfig.events.signOut({ token: { id: 'user-1' } })
 
     expect(mockInsertRevokedSession).not.toHaveBeenCalled()
+  })
+})
+
+describe('revokeCurrentSession', () => {
+  beforeEach(() => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    mockAuth.mockImplementation(async () => {
+      await jwt({ token: staleToken() })
+      return { user: { id: 'user-1' } }
+    })
+  })
+
+  afterEach(() => {
+    jest.mocked(console.error).mockRestore()
+  })
+
+  it('records the current session id as revoked', async () => {
+    await revokeCurrentSession()
+
+    expect(mockReadSessionState).toHaveBeenCalledTimes(1)
+    expect(mockInsertRevokedSession).toHaveBeenCalledTimes(1)
+    expect(mockInsertRevokedSession).toHaveBeenCalledWith(
+      'sid-1',
+      'user-1',
+      new Date(NOW - DAY + SESSION_MAX_LIFETIME_MS)
+    )
+  })
+
+  it('retries once after a failed write', async () => {
+    mockInsertRevokedSession
+      .mockRejectedValueOnce(new Error('db down'))
+      .mockResolvedValueOnce(undefined)
+
+    await expect(revokeCurrentSession()).resolves.toBeUndefined()
+
+    expect(mockInsertRevokedSession).toHaveBeenCalledTimes(2)
+    expect(mockInsertRevokedSession.mock.calls[1][0]).toBe('sid-1')
+  })
+
+  it('throws after the retry also fails', async () => {
+    mockInsertRevokedSession.mockRejectedValue(new Error('db down'))
+
+    await expect(revokeCurrentSession()).rejects.toThrow('db down')
+
+    expect(mockInsertRevokedSession).toHaveBeenCalledTimes(2)
+  })
+
+  it('needs nothing when the session is already gone', async () => {
+    mockReadSessionState.mockResolvedValue({ sessionVersion: 2, revoked: true })
+
+    await expect(revokeCurrentSession()).resolves.toBeUndefined()
+
+    expect(mockInsertRevokedSession).not.toHaveBeenCalled()
+  })
+
+  it('leaves the session valid on this instance when the write fails', async () => {
+    mockInsertRevokedSession.mockRejectedValue(new Error('db down'))
+
+    await expect(revokeCurrentSession()).rejects.toThrow('db down')
+
+    await expect(
+      withSessionCheck('force', () => validateSessionToken(staleToken()))
+    ).resolves.not.toBeNull()
+  })
+
+  it('rejects the session at once after a failure followed by a success', async () => {
+    mockInsertRevokedSession
+      .mockRejectedValueOnce(new Error('db down'))
+      .mockResolvedValueOnce(undefined)
+
+    await revokeCurrentSession()
+
+    mockReadSessionState.mockClear()
+    await expect(jwt({ token: staleToken() })).resolves.toBeNull()
+    expect(mockReadSessionState).not.toHaveBeenCalled()
+  })
+
+  it('a repeated revocation by the signOut event is harmless', async () => {
+    mockInsertRevokedSession.mockResolvedValue(undefined)
+    await revokeCurrentSession()
+
+    await expect(
+      capturedConfig.events.signOut({ token: staleToken() })
+    ).resolves.toBeUndefined()
   })
 })
 

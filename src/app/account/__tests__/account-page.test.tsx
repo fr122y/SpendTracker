@@ -26,6 +26,7 @@ jest.mock('@/shared/auth', () => ({
 
 jest.mock('../actions', () => ({
   signOutCurrentUser: jest.fn(),
+  signOutCurrentUserFallback: jest.fn(),
   updateAccountName: (...args: unknown[]) => mockUpdateAccountName(...args),
   changeAccountPassword: (...args: unknown[]) =>
     mockChangeAccountPassword(...args),
@@ -191,5 +192,17 @@ describe('AccountPage', () => {
     await expect(AccountPage()).rejects.toThrow('NEXT_REDIRECT:/login')
 
     expect(mockRedirect).toHaveBeenCalledWith('/login?callbackUrl=%2Faccount')
+  })
+
+  it('shows the sign-out error after a failed pre-hydration sign-out', async () => {
+    render(
+      await AccountPage({
+        searchParams: Promise.resolve({ signOutFailed: '1' }),
+      })
+    )
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Не удалось выйти — попробуйте ещё раз'
+    )
   })
 })
