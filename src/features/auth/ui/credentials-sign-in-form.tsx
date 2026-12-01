@@ -1,11 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import { signIn } from 'next-auth/react'
 import { useEffect, useState } from 'react'
 
 import { SIGN_IN_RATE_LIMITED_CODE } from '@/shared/auth/sign-in-errors'
+import { getSafeCallbackUrl } from '@/shared/lib/auth-redirect'
 import { NETWORK_ERROR_MESSAGE } from '@/shared/lib/network-error'
 import { isServerReachable } from '@/shared/lib/server-reachable'
 
@@ -22,7 +22,6 @@ export function CredentialsSignInForm({
   defaultError,
   callbackUrl = '/',
 }: CredentialsSignInFormProps) {
-  const router = useRouter()
   const [error, setError] = useState(defaultError ?? '')
   const [isSubmitting, setIsSubmitting] = useState(false)
   // Until React hydrates the form, a click would submit it natively and put
@@ -72,9 +71,10 @@ export function CredentialsSignInForm({
       return
     }
 
-    // Replace, so browser Back does not return to /login.
-    router.replace(callbackUrl)
-    router.refresh()
+    // A full page load, so no client state of a previous user survives in
+    // the tab; replace, so browser Back does not return to /login. The
+    // target is sanitised here because the sink is a raw browser navigation.
+    window.location.replace(getSafeCallbackUrl(callbackUrl))
   }
 
   return (

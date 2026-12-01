@@ -25,6 +25,23 @@ jest.mock('next/navigation', () => ({
 
 import { CredentialsSignInForm } from '@/features/auth/ui/credentials-sign-in-form'
 
+const mockLocationReplace = jest.fn()
+const originalLocation = window.location
+
+beforeAll(() => {
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: { ...originalLocation, replace: mockLocationReplace },
+  })
+})
+
+afterAll(() => {
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: originalLocation,
+  })
+})
+
 describe('CredentialsSignInForm', () => {
   beforeEach(() => {
     jest.clearAllMocks()
@@ -123,8 +140,9 @@ describe('CredentialsSignInForm', () => {
     await user.click(screen.getByRole('button', { name: 'Войти' }))
 
     await waitFor(() => {
-      expect(mockReplace).toHaveBeenCalledWith('/')
-      expect(mockRefresh).toHaveBeenCalled()
+      expect(mockLocationReplace).toHaveBeenCalledTimes(1)
+      expect(mockLocationReplace).toHaveBeenCalledWith('/')
+      expect(mockReplace).not.toHaveBeenCalled()
     })
   })
 
@@ -139,8 +157,9 @@ describe('CredentialsSignInForm', () => {
     await user.click(screen.getByRole('button', { name: 'Войти' }))
 
     await waitFor(() => {
-      expect(mockReplace).toHaveBeenCalledWith('/invite/token-1')
-      expect(mockRefresh).toHaveBeenCalled()
+      expect(mockLocationReplace).toHaveBeenCalledTimes(1)
+      expect(mockLocationReplace).toHaveBeenCalledWith('/invite/token-1')
+      expect(mockReplace).not.toHaveBeenCalled()
     })
   })
 
@@ -191,6 +210,7 @@ describe('CredentialsSignInForm', () => {
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Войти' })).toBeEnabled()
     expect(mockReplace).not.toHaveBeenCalled()
+    expect(mockLocationReplace).not.toHaveBeenCalled()
     expect(screen.getByPlaceholderText('Email')).toHaveValue('test@example.com')
   })
 
@@ -214,6 +234,7 @@ describe('CredentialsSignInForm', () => {
     expect(screen.getByRole('button', { name: 'Войти' })).toBeEnabled()
     expect(mockSignIn).not.toHaveBeenCalled()
     expect(mockReplace).not.toHaveBeenCalled()
+    expect(mockLocationReplace).not.toHaveBeenCalled()
   })
 
   it('keeps the wrong-credentials path when the server is reachable', async () => {
@@ -273,6 +294,7 @@ describe('CredentialsSignInForm', () => {
     ).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Войти' })).toBeEnabled()
     expect(mockReplace).not.toHaveBeenCalled()
+    expect(mockLocationReplace).not.toHaveBeenCalled()
   })
 
   it('keeps the wrong-credentials message for the default credentials code', async () => {
@@ -293,4 +315,22 @@ describe('CredentialsSignInForm', () => {
       await screen.findByText('Неверный email или пароль')
     ).toBeInTheDocument()
   })
+  it.each(['/\\evil.com', '//evil.com', '/..//evil.com', 'https://evil.com'])(
+    'navigates to the fallback, never off-site, for callback %s',
+    async (callbackUrl) => {
+      mockSignIn.mockResolvedValueOnce({ ok: true })
+      const user = userEvent.setup()
+      render(<CredentialsSignInForm callbackUrl={callbackUrl} />)
+
+      await user.type(screen.getByPlaceholderText('Email'), 'test@example.com')
+      await user.type(screen.getByPlaceholderText('Пароль'), 'password123')
+      await user.click(screen.getByRole('button', { name: 'Войти' }))
+
+      await waitFor(() => {
+        expect(mockLocationReplace).toHaveBeenCalledTimes(1)
+      })
+      expect(mockLocationReplace).toHaveBeenCalledWith('/')
+      expect(mockReplace).not.toHaveBeenCalled()
+    }
+  )
 })

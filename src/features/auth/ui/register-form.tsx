@@ -1,10 +1,10 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
 import { signIn } from 'next-auth/react'
 import { useState } from 'react'
 
 import { registerUser } from '@/shared/api'
+import { getSafeCallbackUrl } from '@/shared/lib/auth-redirect'
 import { NETWORK_ERROR_MESSAGE } from '@/shared/lib/network-error'
 import { isServerReachable } from '@/shared/lib/server-reachable'
 
@@ -19,7 +19,6 @@ export function RegisterForm({
   onSwitchToSignIn,
   callbackUrl = '/',
 }: RegisterFormProps) {
-  const router = useRouter()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -85,9 +84,10 @@ export function RegisterForm({
       return
     }
 
-    // Replace, so browser Back does not return to /login.
-    router.replace(callbackUrl)
-    router.refresh()
+    // A full page load, so no client state of a previous user survives in
+    // the tab; replace, so browser Back does not return to /login. The
+    // target is sanitised here because the sink is a raw browser navigation.
+    window.location.replace(getSafeCallbackUrl(callbackUrl))
   }
 
   return (

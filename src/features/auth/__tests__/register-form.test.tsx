@@ -29,6 +29,23 @@ jest.mock('next/navigation', () => ({
 
 import { RegisterForm } from '@/features/auth/ui/register-form'
 
+const mockLocationReplace = jest.fn()
+const originalLocation = window.location
+
+beforeAll(() => {
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: { ...originalLocation, replace: mockLocationReplace },
+  })
+})
+
+afterAll(() => {
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: originalLocation,
+  })
+})
+
 describe('RegisterForm', () => {
   beforeEach(() => {
     jest.clearAllMocks()
@@ -199,6 +216,7 @@ describe('RegisterForm', () => {
       screen.getByRole('button', { name: 'Зарегистрироваться' })
     ).toBeEnabled()
     expect(mockReplace).not.toHaveBeenCalled()
+    expect(mockLocationReplace).not.toHaveBeenCalled()
   })
 
   it('shows a network error without calling signIn when the server is unreachable after registration', async () => {
@@ -227,6 +245,7 @@ describe('RegisterForm', () => {
     expect(mockRegisterUser).toHaveBeenCalled()
     expect(mockSignIn).not.toHaveBeenCalled()
     expect(mockReplace).not.toHaveBeenCalled()
+    expect(mockLocationReplace).not.toHaveBeenCalled()
   })
 
   it('auto-signs in after successful registration', async () => {
@@ -249,7 +268,9 @@ describe('RegisterForm', () => {
         redirect: false,
       })
       // Replace, so browser Back does not return to /login.
-      expect(mockReplace).toHaveBeenCalledWith('/')
+      expect(mockLocationReplace).toHaveBeenCalledTimes(1)
+      expect(mockLocationReplace).toHaveBeenCalledWith('/')
+      expect(mockReplace).not.toHaveBeenCalled()
     })
   })
 
@@ -273,7 +294,9 @@ describe('RegisterForm', () => {
         redirect: false,
       })
       // Replace, so browser Back does not return to /login.
-      expect(mockReplace).toHaveBeenCalledWith('/invite/token-1')
+      expect(mockLocationReplace).toHaveBeenCalledTimes(1)
+      expect(mockLocationReplace).toHaveBeenCalledWith('/invite/token-1')
+      expect(mockReplace).not.toHaveBeenCalled()
     })
   })
 
@@ -313,4 +336,28 @@ describe('RegisterForm', () => {
     resolveRegister({ success: false, error: 'error' })
     await screen.findByRole('button', { name: 'Зарегистрироваться' })
   })
+  it.each(['/\\evil.com', '//evil.com', '/..//evil.com', 'https://evil.com'])(
+    'navigates to the fallback, never off-site, for callback %s',
+    async (callbackUrl) => {
+      const user = userEvent.setup()
+      render(<RegisterForm callbackUrl={callbackUrl} />)
+
+      await user.type(screen.getByPlaceholderText('Имя'), 'Тест')
+      await user.type(screen.getByPlaceholderText('Email'), 'test@example.com')
+      await user.type(screen.getByPlaceholderText('Пароль'), 'password123')
+      await user.type(
+        screen.getByPlaceholderText('Подтвердите пароль'),
+        'password123'
+      )
+      await user.click(
+        screen.getByRole('button', { name: 'Зарегистрироваться' })
+      )
+
+      await waitFor(() => {
+        expect(mockLocationReplace).toHaveBeenCalledTimes(1)
+      })
+      expect(mockLocationReplace).toHaveBeenCalledWith('/')
+      expect(mockReplace).not.toHaveBeenCalled()
+    }
+  )
 })
