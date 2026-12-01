@@ -42,8 +42,8 @@ export async function readSessionVersion(
 }
 
 /**
- * Records a signed-out session id until its token expires, and drops rows
- * whose tokens have expired anyway.
+ * Records a signed-out session id until its absolute lifetime ends, and drops
+ * rows whose sessions have ended anyway.
  */
 export async function insertRevokedSession(
   sid: string,
@@ -54,6 +54,8 @@ export async function insertRevokedSession(
     .insert(revokedSessions)
     .values({ sid, userId, expiresAt })
     .onConflictDoNothing()
+  // Rows expire by the database clock, tokens by the app clock: an app clock
+  // behind the database may accept a revoked token for that drift at day 90.
   await db
     .delete(revokedSessions)
     .where(lt(revokedSessions.expiresAt, sql`now()`))

@@ -36,6 +36,7 @@ jest.mock('next-auth', () =>
 
 import NextAuth from 'next-auth'
 
+import { SESSION_MAX_LIFETIME_MS } from '../config'
 import { authFresh, keepCurrentSessionAfterVersionBump } from '../index'
 import {
   resetSessionChecks,
@@ -53,12 +54,14 @@ const jwt = (params: Record<string, unknown>) =>
   capturedConfig.callbacks.jwt(params)
 
 const NOW = 1_800_000_000_000
+const DAY = 24 * 60 * 60 * 1000
 
 function staleToken(overrides: Partial<JWT> = {}): JWT {
   return {
     id: 'user-1',
     sid: 'sid-1',
     sv: 2,
+    sat: NOW - DAY,
     checkedAt: NOW - SESSION_RECHECK_MS - 1,
     ...overrides,
   }
@@ -284,15 +287,16 @@ describe('keepCurrentSessionAfterVersionBump', () => {
 })
 
 describe('signOut event', () => {
-  it('revokes the session id until the token expires', async () => {
+  it('revokes the session id until its absolute lifetime ends, not the token exp', async () => {
     const exp = Math.floor(NOW / 1000) + 3600
+    const sat = NOW - 10 * DAY
 
-    await capturedConfig.events.signOut({ token: staleToken({ exp }) })
+    await capturedConfig.events.signOut({ token: staleToken({ exp, sat }) })
 
     expect(mockInsertRevokedSession).toHaveBeenCalledWith(
       'sid-1',
       'user-1',
-      new Date(exp * 1000)
+      new Date(sat + SESSION_MAX_LIFETIME_MS)
     )
   })
 
@@ -309,5 +313,74 @@ describe('signOut event', () => {
     await capturedConfig.events.signOut({ token: { id: 'user-1' } })
 
     expect(mockInsertRevokedSession).not.toHaveBeenCalled()
+  })
+})
+
+describe('absolute session lifetime', () => {
+  it('is 90 days', () => {
+    expect(SESSION_MAX_LIFETIME_MS).toBe(90 * DAY)
+  })
+
+  it('stamps the creation time at sign-in and keeps it through renewals', async () => {
+    const signedIn = await jwt({ token: {}, user: { id: 'user-1' } })
+    expect(signedIn?.sat).toBe(NOW)
+
+    jest.setSystemTime(NOW + 30 * DAY)
+    const renewed = await jwt({ token: { ...signedIn, iat: 1 } })
+    jest.setSystemTime(NOW + 60 * DAY)
+    const updated = await jwt({
+      token: { ...renewed },
+      trigger: 'update',
+      session: { user: { name: 'New' }, sat: NOW + 60 * DAY },
+    })
+
+    expect(renewed?.sat).toBe(NOW)
+    expect(updated?.sat).toBe(NOW)
+  })
+
+  it('accepts a session 89 days old and rejects one 91 days old', async () => {
+    await expect(
+      validateSessionToken(staleToken({ sat: NOW - 89 * DAY }), NOW)
+    ).resolves.not.toBeNull()
+    await expect(
+      jwt({ token: staleToken({ sid: 'sid-2', sat: NOW - 91 * DAY }) })
+    ).resolves.toBeNull()
+  })
+
+  it('rejects a session exactly at the limit without a query', async () => {
+    await expect(
+      jwt({ token: staleToken({ sat: NOW - SESSION_MAX_LIFETIME_MS }) })
+    ).resolves.toBeNull()
+    expect(mockReadSessionState).not.toHaveBeenCalled()
+  })
+
+  it('rejects an expired session even inside the re-check window', async () => {
+    const token = staleToken({ sat: NOW - 91 * DAY, checkedAt: NOW })
+
+    await expect(jwt({ token })).resolves.toBeNull()
+  })
+
+  it('rejects a token with a session id but no creation time', async () => {
+    const legacy = staleToken({ checkedAt: NOW })
+    delete legacy.sat
+
+    await expect(jwt({ token: legacy })).resolves.toBeNull()
+    expect(mockReadSessionState).not.toHaveBeenCalled()
+  })
+
+  it('remembers a rejected session until its absolute lifetime ends', async () => {
+    const sat = NOW - 10 * DAY
+    mockReadSessionState.mockResolvedValue({ sessionVersion: 2, revoked: true })
+    await jwt({ token: staleToken({ sat, exp: Math.floor(NOW / 1000) + 60 }) })
+    mockReadSessionState.mockResolvedValue({
+      sessionVersion: 2,
+      revoked: false,
+    })
+
+    jest.setSystemTime(NOW + 79 * DAY)
+    await expect(
+      validateSessionToken(staleToken({ sat }), NOW + 79 * DAY)
+    ).resolves.toBeNull()
+    expect(mockReadSessionState).toHaveBeenCalledTimes(1)
   })
 })
