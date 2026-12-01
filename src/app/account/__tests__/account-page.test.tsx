@@ -5,6 +5,13 @@ const mockGetAccountProfile = jest.fn()
 const mockRedirect = jest.fn()
 const mockUpdateAccountName = jest.fn()
 const mockRefresh = jest.fn()
+const mockChangeAccountPassword = jest.fn()
+const mockHandleRequestFailure = jest.fn()
+
+jest.mock('@/shared/lib/session-expiry', () => ({
+  handleRequestFailure: (...args: unknown[]) =>
+    mockHandleRequestFailure(...args),
+}))
 
 jest.mock('@/features/auth', () => ({
   PasswordInput: ({ placeholder }: { placeholder: string }) => (
@@ -20,7 +27,8 @@ jest.mock('@/shared/auth', () => ({
 jest.mock('../actions', () => ({
   signOutCurrentUser: jest.fn(),
   updateAccountName: (...args: unknown[]) => mockUpdateAccountName(...args),
-  changeAccountPassword: jest.fn(),
+  changeAccountPassword: (...args: unknown[]) =>
+    mockChangeAccountPassword(...args),
 }))
 
 jest.mock('next/navigation', () => ({
@@ -33,6 +41,10 @@ import AccountPage from '../page'
 describe('AccountPage', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    // Not a gone session: the caller's own failure handling runs.
+    mockHandleRequestFailure.mockImplementation(
+      async (onOtherFailure?: () => void) => onOtherFailure?.()
+    )
     mockRedirect.mockImplementation((path: string) => {
       throw new Error(`NEXT_REDIRECT:${path}`)
     })
@@ -87,6 +99,67 @@ describe('AccountPage', () => {
     ).toBeInTheDocument()
     expect(screen.queryByText('Ilya', { selector: 'dd' })).toBeNull()
     expect(mockRefresh).toHaveBeenCalled()
+  })
+
+  it('shows a network error and re-enables saving when the name update rejects', async () => {
+    mockUpdateAccountName.mockRejectedValueOnce(new Error('fetch failed'))
+    render(await AccountPage())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить имя' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Не удалось связаться с сервером. Проверьте соединение и попробуйте ещё раз.'
+    )
+    expect(screen.getByRole('button', { name: 'Сохранить имя' })).toBeEnabled()
+    expect(mockRefresh).not.toHaveBeenCalled()
+  })
+
+  it('shows a network error and re-enables saving when the password change rejects', async () => {
+    mockChangeAccountPassword.mockRejectedValueOnce(new Error('fetch failed'))
+    render(await AccountPage())
+
+    fireEvent.submit(
+      screen.getByPlaceholderText('Текущий пароль').closest('form')!
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Не удалось связаться с сервером. Проверьте соединение и попробуйте ещё раз.'
+    )
+    expect(mockChangeAccountPassword).toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Сменить пароль' })).toBeEnabled()
+  })
+
+  it('leaves a rejected name update to session handling when the session is gone', async () => {
+    // A gone session: handleRequestFailure redirects and skips the callback.
+    mockHandleRequestFailure.mockImplementationOnce(async () => {})
+    mockUpdateAccountName.mockRejectedValueOnce(new Error('fetch failed'))
+    render(await AccountPage())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить имя' }))
+
+    await waitFor(() => expect(mockHandleRequestFailure).toHaveBeenCalled())
+    expect(
+      screen.queryByText(
+        'Не удалось связаться с сервером. Проверьте соединение и попробуйте ещё раз.'
+      )
+    ).toBeNull()
+  })
+
+  it('leaves a rejected password change to session handling when the session is gone', async () => {
+    mockHandleRequestFailure.mockImplementationOnce(async () => {})
+    mockChangeAccountPassword.mockRejectedValueOnce(new Error('fetch failed'))
+    render(await AccountPage())
+
+    fireEvent.submit(
+      screen.getByPlaceholderText('Текущий пароль').closest('form')!
+    )
+
+    await waitFor(() => expect(mockHandleRequestFailure).toHaveBeenCalled())
+    expect(
+      screen.queryByText(
+        'Не удалось связаться с сервером. Проверьте соединение и попробуйте ещё раз.'
+      )
+    ).toBeNull()
   })
 
   it('hides the password form for accounts without a password', async () => {

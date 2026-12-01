@@ -55,6 +55,25 @@ describe('ForgotPasswordForm', () => {
     expect(await screen.findByText('Некорректный email')).toBeInTheDocument()
   })
 
+  it('shows a network error and re-enables submit when the request rejects', async () => {
+    mockRequestPasswordReset.mockRejectedValueOnce(new Error('fetch failed'))
+
+    const user = userEvent.setup()
+    render(<ForgotPasswordForm />)
+
+    await user.type(screen.getByPlaceholderText('Email'), 'user@example.com')
+    await user.click(screen.getByRole('button', { name: 'Отправить ссылку' }))
+
+    expect(
+      await screen.findByText(
+        'Не удалось связаться с сервером. Проверьте соединение и попробуйте ещё раз.'
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Отправить ссылку' })
+    ).toBeEnabled()
+  })
+
   it('links back to login', () => {
     render(<ForgotPasswordForm />)
 

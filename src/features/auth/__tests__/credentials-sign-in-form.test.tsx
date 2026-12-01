@@ -164,6 +164,26 @@ describe('CredentialsSignInForm', () => {
     await screen.findByRole('button', { name: 'Войти' })
   })
 
+  it('shows a network error and re-enables submit when sign-in rejects', async () => {
+    mockSignIn.mockRejectedValueOnce(new Error('fetch failed'))
+
+    const user = userEvent.setup()
+    render(<CredentialsSignInForm />)
+
+    await user.type(screen.getByPlaceholderText('Email'), 'test@example.com')
+    await user.type(screen.getByPlaceholderText('Пароль'), 'password123')
+    await user.click(screen.getByRole('button', { name: 'Войти' }))
+
+    expect(
+      await screen.findByText(
+        'Не удалось связаться с сервером. Проверьте соединение и попробуйте ещё раз.'
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Войти' })).toBeEnabled()
+    expect(mockReplace).not.toHaveBeenCalled()
+    expect(screen.getByPlaceholderText('Email')).toHaveValue('test@example.com')
+  })
+
   it('calls onSwitchToRegister when footer link clicked', async () => {
     const onSwitchToRegister = jest.fn()
     const user = userEvent.setup()
