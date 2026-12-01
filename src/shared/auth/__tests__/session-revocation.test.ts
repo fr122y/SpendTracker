@@ -24,15 +24,21 @@ jest.mock('../session-store', () => ({
     mockInsertRevokedSession(...args),
   nextSessionVersion: jest.fn(),
 }))
-jest.mock('next-auth', () =>
-  jest.fn(() => ({
-    handlers: {},
-    auth: (...args: unknown[]) => mockAuth(...args),
-    signIn: jest.fn(),
-    signOut: jest.fn(),
-    unstable_update: (...args: unknown[]) => mockUnstableUpdate(...args),
-  }))
-)
+jest.mock('next-auth', () => {
+  class CredentialsSignin extends Error {
+    code = 'credentials'
+  }
+  return Object.assign(
+    jest.fn(() => ({
+      handlers: {},
+      auth: (...args: unknown[]) => mockAuth(...args),
+      signIn: jest.fn(),
+      signOut: jest.fn(),
+      unstable_update: (...args: unknown[]) => mockUnstableUpdate(...args),
+    })),
+    { CredentialsSignin }
+  )
+})
 
 import NextAuth from 'next-auth'
 

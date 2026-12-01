@@ -20,6 +20,12 @@ const mockUpdateWhere = jest.fn()
 const mockUpdateSet = jest.fn(() => ({ where: mockUpdateWhere }))
 const mockUpdate = jest.fn(() => ({ set: mockUpdateSet }))
 const mockTransaction = jest.fn()
+const mockConsumeRateLimit = jest.fn()
+
+jest.mock('@/shared/auth/rate-limit', () => ({
+  RATE_LIMITS: {},
+  consumeRateLimit: (...args: unknown[]) => mockConsumeRateLimit(...args),
+}))
 
 jest.mock('bcryptjs', () => ({
   __esModule: true,
@@ -104,6 +110,19 @@ describe('registerUser', () => {
     expect(mockInsert).toHaveBeenCalledTimes(2)
     expect(mockSeedUserDefaults).toHaveBeenCalledTimes(1)
     expect(result).toEqual({ success: true })
+  })
+
+  it('sends the first verification email without the resend rate limit', async () => {
+    await expect(
+      registerUser({
+        name: 'Тест',
+        email: 'test@example.com',
+        password: 'password123',
+      })
+    ).resolves.toEqual({ success: true })
+
+    expect(mockInsert).toHaveBeenCalledTimes(2)
+    expect(mockConsumeRateLimit).not.toHaveBeenCalled()
   })
 
   it('rejects invalid email format', async () => {
