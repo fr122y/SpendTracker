@@ -16,6 +16,34 @@ import { test as base, expect } from './test'
 
 export const TIMEOUT = { timeout: 10000 }
 
+const UUID = /^[0-9a-f-]{36}$/
+
+/**
+ * True for the body of the `deleteExpense(id, { ownerId })` server action:
+ * exactly the expense id followed by an object with a non-empty string
+ * `ownerId` (the signed-in user the delete was made for).
+ */
+export function isDeleteExpenseBody(body: string): boolean {
+  let args: unknown
+  try {
+    args = JSON.parse(body)
+  } catch {
+    return false
+  }
+  if (!Array.isArray(args) || args.length !== 2) return false
+  const [id, options] = args as [unknown, unknown]
+  if (typeof id !== 'string' || !UUID.test(id)) return false
+  if (typeof options !== 'object' || options === null) return false
+  const keys = Object.keys(options)
+  const ownerId = (options as { ownerId?: unknown }).ownerId
+  return (
+    keys.length === 1 &&
+    keys[0] === 'ownerId' &&
+    typeof ownerId === 'string' &&
+    ownerId !== ''
+  )
+}
+
 export interface CreatedExpense {
   description: string
   amount: number
@@ -245,12 +273,12 @@ export async function deleteExpense(
       .click({ timeout: 2000 })
     await expect(dialog).toBeVisible({ timeout: 2000 })
   }).toPass(TIMEOUT)
-  // Wait for the delete server action (its only argument is the expense id)
-  // so the reload below cannot abort it.
+  // Wait for the delete server action (the expense id and its owner) so the
+  // reload below cannot abort it.
   const deleted = page.waitForResponse(
     (response) =>
       response.request().method() === 'POST' &&
-      /^\["[0-9a-f-]{36}"\]$/.test(response.request().postData() ?? '')
+      isDeleteExpenseBody(response.request().postData() ?? '')
   )
   await dialog.getByRole('button', { name: 'Удалить', exact: true }).click()
   await expect(rows).toHaveCount(0, TIMEOUT)
