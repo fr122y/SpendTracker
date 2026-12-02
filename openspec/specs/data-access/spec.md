@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Таблицы приложения в схеме `public` закрыты от ролей Supabase API (`anon`, `authenticated`): RLS включён, права отозваны, новые таблицы включают RLS в своей миграции.
+Таблицы приложения в схеме `public` закрыты от ролей Supabase API (`anon`, `authenticated`): RLS включён, права отозваны, новые таблицы включают RLS в своей миграции. Приложение и скрипты работы с базой подключаются только по TLS с проверкой цепочки сертификата и имени хоста по закреплённому корневому CA Supabase.
 
 ## Requirements
 
@@ -31,3 +31,25 @@ A migration that creates a table in schema `public` MUST enable row level securi
 - **GIVEN** a new migration file that creates a table and does not enable row level security on it
 - **WHEN** the unit tests run
 - **THEN** the migration guard test fails and names the table
+
+### Requirement: Database connections are encrypted with TLS and verified
+
+The application and the migration, migration preflight and backfill scripts MUST connect to the database over TLS and MUST NOT fall back to an unencrypted connection. They MUST verify the server certificate chain and host name against the pinned Supabase root CA and MUST refuse a connection to a server that does not present such a chain.
+
+#### Scenario: Application connects over TLS
+
+- **GIVEN** `DATABASE_URL` points at the Supabase pooler
+- **WHEN** the application or a database script opens a connection
+- **THEN** the connection is encrypted with TLS and the server certificate chain and host name are verified against the pinned Supabase root CA
+
+#### Scenario: Server without TLS
+
+- **GIVEN** a database server that does not offer TLS
+- **WHEN** the application or a database script tries to connect
+- **THEN** the connection fails instead of continuing in plain text
+
+#### Scenario: Server certificate not issued under the pinned CA
+
+- **GIVEN** a database server whose certificate chain does not lead to the pinned Supabase root CA, or whose certificate does not match the host name
+- **WHEN** the application or a database script tries to connect
+- **THEN** the connection is refused
