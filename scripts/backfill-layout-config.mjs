@@ -96,7 +96,7 @@ if (!process.env.DATABASE_URL) {
 }
 
 const sql = postgres(process.env.DATABASE_URL, {
-  ssl: false,
+  ssl: 'require',
   prepare: false,
   connect_timeout: 10,
 })

@@ -34,7 +34,7 @@ const migrationsDir = path.resolve(process.cwd(), 'drizzle')
 await runMigrations({
   connect: () =>
     postgres(databaseUrl, {
-      ssl: false,
+      ssl: 'require',
       prepare: false,
       connect_timeout: 10,
       max: 1,

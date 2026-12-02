@@ -14,11 +14,12 @@ const globalForDb = globalThis as typeof globalThis & {
 const client =
   globalForDb.__postgresClient ??
   postgres(process.env.DATABASE_URL!, {
-    // Supabase Supavisor pooler (port 6543) handles TLS at the load-balancer
-    // level, so postgres.js must NOT attempt its own SSL handshake — it would
-    // hang waiting for a TLS response the pooler never sends.
+    // prepare: false — the Supabase Supavisor pooler runs in transaction mode
+    // (port 6543), where named prepared statements do not survive between
+    // transactions. ssl: 'require' — the connection is encrypted with TLS;
+    // the certificate chain is not verified yet (Supabase signs with its own CA).
     prepare: false,
-    ssl: false,
+    ssl: 'require',
     connect_timeout: 10,
     idle_timeout: 20,
     max_lifetime: 60 * 30,
