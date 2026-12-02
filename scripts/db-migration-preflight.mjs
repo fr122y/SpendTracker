@@ -3,6 +3,8 @@ import path from 'node:path'
 
 import postgres from 'postgres'
 
+import { dbSsl } from './lib/db-ssl.mjs'
+
 const databaseUrl = process.env.DATABASE_URL
 const expectedValue = process.env.EXPECTED_PENDING_MIGRATIONS ?? ''
 const preflightOnly = process.env.DB_MIGRATION_PREFLIGHT_ONLY === 'true'
@@ -31,7 +33,7 @@ if (metadataOnly && !preflightOnly) {
 }
 
 const sql = postgres(databaseUrl, {
-  ssl: 'require',
+  ssl: dbSsl,
   prepare: false,
   connect_timeout: 10,
 })

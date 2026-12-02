@@ -6,7 +6,10 @@
 
 import fs from 'fs'
 import path from 'path'
+
 import postgres from 'postgres'
+
+import { dbSsl } from './lib/db-ssl.mjs'
 
 const DEFAULT_KEYWORD_MAPPINGS = {
   Продукты: [
@@ -97,7 +100,7 @@ if (!process.env.DATABASE_URL) {
 }
 
 const sql = postgres(process.env.DATABASE_URL, {
-  ssl: 'require',
+  ssl: dbSsl,
   prepare: false,
   connect_timeout: 10,
 })
