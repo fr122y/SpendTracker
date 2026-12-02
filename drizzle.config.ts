@@ -19,11 +19,25 @@ if (fs.existsSync(envPath)) {
 
 // drizzle-kit requires a direct connection (not pgBouncer pooler).
 // Use DIRECT_URL for migrations, DATABASE_URL (pooler) is for the app runtime.
+// The url form of dbCredentials takes no TLS options, so the URL is split into
+// fields to pass `ssl`: encrypt and verify the server certificate chain and
+// host name against the pinned Supabase root CA (certs/README.md).
+const dbUrl = new URL(process.env.DIRECT_URL ?? process.env.DATABASE_URL!)
+const ca = fs.readFileSync(
+  path.resolve(__dirname, 'certs/supabase-root-2021-ca.crt'),
+  'utf-8'
+)
+
 export default defineConfig({
   schema: './src/shared/db/schema.ts',
   out: './drizzle',
   dialect: 'postgresql',
   dbCredentials: {
-    url: process.env.DIRECT_URL ?? process.env.DATABASE_URL!,
+    host: dbUrl.hostname,
+    port: dbUrl.port ? Number(dbUrl.port) : 5432,
+    user: decodeURIComponent(dbUrl.username),
+    password: decodeURIComponent(dbUrl.password),
+    database: decodeURIComponent(dbUrl.pathname.slice(1)) || 'postgres',
+    ssl: { ca, rejectUnauthorized: true },
   },
 })
