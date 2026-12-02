@@ -12,8 +12,11 @@
 
 import fs from 'fs'
 import path from 'path'
+
 import postgres from 'postgres'
+
 import { runMigrations } from './db-migrate-runner.mjs'
+import { dbSsl } from './lib/db-ssl.mjs'
 
 // Load .env.local
 const envPath = path.resolve(process.cwd(), '.env.local')
@@ -34,7 +37,7 @@ const migrationsDir = path.resolve(process.cwd(), 'drizzle')
 await runMigrations({
   connect: () =>
     postgres(databaseUrl, {
-      ssl: 'require',
+      ssl: dbSsl,
       prepare: false,
       connect_timeout: 10,
       max: 1,

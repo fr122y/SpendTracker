@@ -4,6 +4,7 @@ import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 
 import * as schema from './schema'
+import { SUPABASE_ROOT_CA } from './supabase-root-ca'
 
 type PostgresClient = ReturnType<typeof postgres>
 
@@ -16,10 +17,11 @@ const client =
   postgres(process.env.DATABASE_URL!, {
     // prepare: false — the Supabase Supavisor pooler runs in transaction mode
     // (port 6543), where named prepared statements do not survive between
-    // transactions. ssl: 'require' — the connection is encrypted with TLS;
-    // the certificate chain is not verified yet (Supabase signs with its own CA).
+    // transactions. ssl — the connection is encrypted with TLS, and the
+    // server certificate chain and host name are verified against the pinned
+    // Supabase root CA; a server without such a chain is refused.
     prepare: false,
-    ssl: 'require',
+    ssl: { ca: SUPABASE_ROOT_CA, rejectUnauthorized: true },
     connect_timeout: 10,
     idle_timeout: 20,
     max_lifetime: 60 * 30,
