@@ -6,6 +6,12 @@ import {
   normalizePocketName,
 } from '../pocket-helpers'
 
+// The real module loads ESM-only postgres 4, which Jest here does not transform; this suite never touches the database.
+jest.mock('@/shared/db', () => ({
+  ...jest.requireActual('@/shared/db/schema'),
+  db: {},
+}))
+
 describe('pocket validation helpers', () => {
   it('accepts and rejects YYYY-MM periods', () => {
     expect(() => assertValidPocketPeriod('2026-02')).not.toThrow()

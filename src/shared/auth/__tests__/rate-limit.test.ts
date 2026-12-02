@@ -14,6 +14,8 @@ const mockFrom = jest.fn()
 const mockSelectWhere = jest.fn()
 const mockLimit = jest.fn()
 
+// postgres 4 is ESM-only and Jest here does not transform node_modules; this suite never opens a connection.
+jest.mock('postgres', () => ({ __esModule: true, default: jest.fn() }))
 jest.mock('server-only', () => ({}), { virtual: true })
 jest.mock('@/shared/db', () => ({
   ...jest.requireActual('@/shared/db/schema'),

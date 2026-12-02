@@ -31,7 +31,7 @@ if (metadataOnly && !preflightOnly) {
 }
 
 const sql = postgres(databaseUrl, {
-  ssl: false,
+  ssl: 'require',
   prepare: false,
   connect_timeout: 10,
 })
