@@ -16,3 +16,14 @@
 - [ ] 3.0 Владелец: e2e в CI на Pull Request проходят против базы разработки по TLS.
 - [ ] 3.1 Владелец: Preview-деплой PR открывается, вход и запись расхода работают.
 - [ ] 3.2 Владелец, после merge: Production работает, вход и запись расхода проходят, в логах нет ошибок подключения к базе.
+
+## 4. Шаг 2: проверка цепочки сертификатов
+
+- [x] 4.1 Тест `scripts/__tests__/db-tls.test.js` (написан до реализации, падал): константа равна файлу CA, отпечаток SHA-256, сертификат — CA, нет `ssl: 'require'`, `ssl: false`, `rejectUnauthorized: false` в пяти файлах.
+- [x] 4.2 `certs/supabase-root-2021-ca.crt` и `certs/README.md`; константа `src/shared/db/supabase-root-ca.ts`; `client.ts` использует `{ ca, rejectUnauthorized: true }`.
+- [x] 4.3 `scripts/lib/db-ssl.mjs`; четыре скрипта импортируют его вместо `ssl: 'require'`.
+- [x] 4.4 `npm run spec:check`, `npm run validate`; `npm run db:migrate` против dev с проверкой цепочки не находит неприменённых миграций; `select 1` с опциями приложения проходит.
+- [ ] 4.5 Владелец: e2e в CI на Pull Request проходят против базы разработки с проверкой цепочки.
+- [ ] 4.6 Владелец: Preview-деплой PR открывается, вход и запись расхода работают.
+- [ ] 4.7 Владелец, после merge: прогон workflow `DB Migration` с `preflight_only` проходит.
+- [ ] 4.8 Владелец, после merge: Production работает, вход и запись расхода проходят, в логах нет ошибок подключения к базе.
