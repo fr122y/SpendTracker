@@ -79,6 +79,21 @@ describe(SSL_MODULE, () => {
   })
 })
 
+describe('drizzle.config.ts', () => {
+  // drizzle-kit takes TLS options only in the host form of dbCredentials.
+  const code = read('drizzle.config.ts')
+
+  it('reads the pinned certificate file', () => {
+    expect(code).toMatch(/'certs\/supabase-root-2021-ca\.crt'/)
+  })
+
+  it('verifies the certificate chain', () => {
+    expect(sslValues(code)).toEqual(['{ ca, rejectUnauthorized: true }'])
+    expect(code).not.toMatch(/\burl\s*:/)
+    expect(code).not.toMatch(/rejectUnauthorized\s*:\s*false/)
+  })
+})
+
 describe('database connections', () => {
   it('discovers the app client and the scripts', () => {
     expect(connectionFiles).toContain(APP_CLIENT)

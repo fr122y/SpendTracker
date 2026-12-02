@@ -11,5 +11,6 @@ Users:
 
 - `src/shared/db/supabase-root-ca.ts` holds the same PEM as a string constant for the app (no file read at runtime on Vercel).
 - `scripts/lib/db-ssl.mjs` reads this file for the migration, preflight and backfill scripts.
+- `drizzle.config.ts` reads this file for drizzle-kit (`db:studio`, `db:push`).
 
 When Supabase rotates its CA, or before the expiry date, replace this file and the TS constant together and update the fingerprint in this README and in `scripts/__tests__/db-tls.test.js`. Until then every database connection fails.
