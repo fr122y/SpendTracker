@@ -185,7 +185,7 @@ The details MUST derive name groups from descriptions in the unfiltered base set
 
 ### Requirement: Filter details by selectable name groups
 
-The details MUST show selectable name-group chips, initially show eight groups, and let the user expand or collapse the list. Selected groups MUST remain visible while the list is collapsed. Selecting multiple groups MUST filter by OR and update immediately; with no groups selected, all base expenses MUST be shown. The details MUST show the filtered expense count and sum relative to the base category count and sum. A base set with no expenses and a selected-name filter with no matches MUST have distinct empty states.
+The details MUST show selectable name-group chips, initially show eight groups, and let the user expand or collapse the list. Selected groups MUST remain visible while the list is collapsed. Selecting multiple groups MUST filter by OR and update immediately; with no groups selected, all base expenses MUST be shown. The details MUST show the filtered expense count and sum relative to the base category count and sum. A base set with no expenses MUST show its own empty state. A selected group that is no longer among the name groups of the base expenses, for example after its only expense was edited or deleted, MUST be ignored by the filter; when no selected group remains, all base expenses MUST be shown. Because every remaining selected group has at least one base expense, a name filter MUST NOT produce an empty filtered list.
 
 #### Scenario: Expand and collapse name groups
 
@@ -217,9 +217,17 @@ The details MUST show selectable name-group chips, initially show eight groups, 
 
 #### Scenario: Distinguish empty states
 
-- **GIVEN** either the base category has no matching expenses or a selected-name filter has no matches
+- **GIVEN** the base category has no matching expenses for the month and scope
 - **WHEN** the detail view renders
-- **THEN** it shows the empty state for that specific condition
+- **THEN** it shows the base empty state
+- **AND** no name-filter empty state is shown
+
+#### Scenario: Selected group disappears
+
+- **GIVEN** the only selected name group is «кофе» and it has one expense
+- **WHEN** the user edits that expense's description to «такси» in the details
+- **THEN** the details show all base expenses instead of an empty filtered list
+- **AND** the filtered count and sum equal the base category count and sum
 
 ### Requirement: Keep long category names inside analysis tiles
 
