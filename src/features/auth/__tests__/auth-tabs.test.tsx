@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 const mockSignInSwitch = jest.fn()
 const mockRegisterSwitch = jest.fn()
 const mockSearchParamsGet = jest.fn<string | null, [string]>(() => null)
+const mockSignInFormProps = jest.fn()
 
 jest.mock('next/navigation', () => ({
   useSearchParams: () => ({
@@ -12,24 +13,27 @@ jest.mock('next/navigation', () => ({
 }))
 
 jest.mock('@/features/auth/ui/credentials-sign-in-form', () => ({
-  CredentialsSignInForm: ({
-    onSwitchToRegister,
-  }: {
+  CredentialsSignInForm: (props: {
     onSwitchToRegister?: () => void
-  }) => (
-    <div>
-      <p>signin-form</p>
-      <button
-        type="button"
-        onClick={() => {
-          mockSignInSwitch()
-          onSwitchToRegister?.()
-        }}
-      >
-        switch-to-register
-      </button>
-    </div>
-  ),
+    defaultError?: string
+  }) => {
+    mockSignInFormProps(props)
+    const { onSwitchToRegister } = props
+    return (
+      <div>
+        <p>signin-form</p>
+        <button
+          type="button"
+          onClick={() => {
+            mockSignInSwitch()
+            onSwitchToRegister?.()
+          }}
+        >
+          switch-to-register
+        </button>
+      </div>
+    )
+  },
 }))
 
 jest.mock('@/features/auth/ui/register-form', () => ({
@@ -90,17 +94,19 @@ describe('AuthTabs', () => {
     expect(screen.getByText('register-form')).toBeInTheDocument()
   })
 
-  it('always keeps google sign-in button visible', async () => {
+  it('renders no Google button on either tab', async () => {
     const user = userEvent.setup()
     render(<AuthTabs />)
 
     expect(
-      screen.getByRole('button', { name: 'google-button' })
-    ).toBeInTheDocument()
+      screen.queryByRole('button', { name: 'google-button' })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('или')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Регистрация' }))
     expect(
-      screen.getByRole('button', { name: 'google-button' })
-    ).toBeInTheDocument()
+      screen.queryByRole('button', { name: 'google-button' })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('или')).not.toBeInTheDocument()
   })
 
   it('switches from sign-in child callback to register', async () => {
@@ -138,6 +144,19 @@ describe('AuthTabs', () => {
       screen.getByText('Пароль обновлён. Войдите с новым паролем.')
     ).toBeInTheDocument()
   })
+  it('passes no account-linking error to the sign-in form', () => {
+    mockSearchParamsGet.mockImplementation((key: string) =>
+      key === 'error' ? 'OAuthAccountNotLinked' : null
+    )
+
+    render(<AuthTabs />)
+
+    expect(mockSignInFormProps).toHaveBeenCalled()
+    for (const [props] of mockSignInFormProps.mock.calls) {
+      expect(props).not.toHaveProperty('defaultError')
+    }
+  })
+
   it('explains the redirect after an expired session', () => {
     mockSearchParamsGet.mockImplementation((key: string) =>
       key === 'reason' ? 'session-expired' : null

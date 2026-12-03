@@ -27,12 +27,9 @@ jest.mock('@/shared/db', () => ({
   db: { select: () => mockSelect() },
   users: { email: 'users.email' },
 }))
-jest.mock('@auth/drizzle-adapter', () => ({ DrizzleAdapter: () => ({}) }))
-jest.mock('next-auth/providers/google', () => ({}))
 jest.mock('next-auth/providers/credentials', () =>
   jest.fn((config: unknown) => config)
 )
-jest.mock('../seed-defaults', () => ({ seedUserDefaults: jest.fn() }))
 jest.mock('../account-profile', () => ({ getAccountProfile: jest.fn() }))
 jest.mock('../session-store', () => ({ nextSessionVersion: jest.fn() }))
 jest.mock('../rate-limit', () => ({
@@ -58,7 +55,7 @@ jest.mock('next-auth', () => {
   )
 })
 
-import { CredentialsSignin } from 'next-auth'
+import NextAuth, { CredentialsSignin } from 'next-auth'
 import Credentials from 'next-auth/providers/credentials'
 
 import '../index'
@@ -279,5 +276,25 @@ describe('Credentials authorize', () => {
         failure
       )
     })
+  })
+})
+
+describe('Node auth configuration', () => {
+  const config = (NextAuth as unknown as jest.Mock).mock.calls[0][0] as {
+    providers: unknown[]
+    adapter?: unknown
+    callbacks: Record<string, unknown>
+    events: Record<string, unknown>
+  }
+
+  it('signs in with the credentials provider only and keeps no database adapter', () => {
+    expect(config.providers).toHaveLength(1)
+    expect(config.providers[0]).toHaveProperty('authorize', authorize)
+    expect(config.adapter).toBeUndefined()
+  })
+
+  it('has no OAuth sign-in callback and no createUser seeding event', () => {
+    expect(config.callbacks.signIn).toBeUndefined()
+    expect(config.events.createUser).toBeUndefined()
   })
 })

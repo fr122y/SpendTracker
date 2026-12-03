@@ -2,7 +2,7 @@ import 'server-only'
 
 import { eq } from 'drizzle-orm'
 
-import { accounts, db, users } from '@/shared/db'
+import { db, users } from '@/shared/db'
 
 export interface AccountProfile {
   id: string
@@ -12,16 +12,9 @@ export interface AccountProfile {
   hasPassword: boolean
 }
 
-function formatProvider(provider: string | null, hasPassword: boolean) {
-  if (hasPassword) {
-    return 'Email и пароль'
-  }
-
-  if (provider === 'google') {
-    return 'Google'
-  }
-
-  return provider ?? 'Неизвестно'
+/** Every account signs in by email and password; a missing hash is unexpected. */
+function formatProvider(hasPassword: boolean) {
+  return hasPassword ? 'Email и пароль' : 'Неизвестно'
 }
 
 export async function getAccountProfile(
@@ -33,10 +26,8 @@ export async function getAccountProfile(
       name: users.name,
       email: users.email,
       password: users.password,
-      provider: accounts.provider,
     })
     .from(users)
-    .leftJoin(accounts, eq(accounts.userId, users.id))
     .where(eq(users.id, userId))
     .limit(1)
 
@@ -48,7 +39,7 @@ export async function getAccountProfile(
     id: profile.id,
     name: profile.name,
     email: profile.email,
-    provider: formatProvider(profile.provider, Boolean(profile.password)),
+    provider: formatProvider(Boolean(profile.password)),
     hasPassword: Boolean(profile.password),
   }
 }
