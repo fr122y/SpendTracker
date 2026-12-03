@@ -4,7 +4,7 @@
 
 ### Requirement: Show real weekly spending against the effective limit
 
-The weekly budget summary MUST show the real amount spent in the week, not capped at the limit, against the effective limit: the base weekly limit plus same-week project withdrawals and pocket transfers. When top-ups exist, the summary MUST show the base limit and the top-up amount that form the effective limit. Within budget, the summary MUST show «Осталось» as the effective limit minus spent. Over budget, the summary MUST show one line «Сверх бюджета» with spent minus the effective limit and MUST NOT show a negative «Осталось». Project and pocket top-up metrics MUST be shown only when that top-up is greater than zero, together with the part of it used to cover overspending. The base weekly limit of a week MUST be the limit in effect for that week; a week before the user's first limit change MUST use the limit the user had before that change, including the default limit of a new account. The spent percentage MUST be spent divided by the effective limit, rounded to a whole percent, and MUST NOT be capped at 100; the progress bar itself MAY stay full.
+The weekly budget summary MUST show the real amount spent in the week, not capped at the limit, against the effective limit: the base weekly limit plus same-week project withdrawals and pocket transfers. When top-ups exist, the summary MUST show the base limit and the top-up amount that form the effective limit. Within budget, the summary MUST show «Осталось» as the effective limit minus spent. Over budget, the summary MUST show one line «Сверх бюджета» with spent minus the effective limit and MUST NOT show a negative «Осталось». Project and pocket top-up metrics MUST be shown only when that top-up is greater than zero, together with the part of it used to cover overspending. The base weekly limit of a week MUST be the limit in effect for that week; a week before the user's first limit change MUST use the limit the user had before that change, including the default limit of a new account. The spent percentage MUST be spent divided by the effective limit, rounded to a whole percent, and MUST NOT be capped at 100; the progress bar itself MAY stay full. When the effective limit is zero, for example a shared budget week before its first limit, the summary MUST NOT show a spent percentage.
 
 #### Scenario: Overspending without top-ups
 
@@ -37,6 +37,12 @@ The weekly budget summary MUST show the real amount spent in the week, not cappe
 - **GIVEN** the weekly limit is 4 000 ₽, the week has no top-ups and 4 760,5 ₽ is spent
 - **WHEN** the weekly budget is shown
 - **THEN** the spent percentage shows «119%», not «100%»
+
+#### Scenario: No percentage without a limit
+
+- **GIVEN** a shared budget week before the budget's first limit, so the effective limit is 0 ₽, and 3 000 ₽ is spent
+- **WHEN** the weekly budget is shown
+- **THEN** no spent percentage is shown
 
 ### Requirement: Accept only a positive personal weekly limit for the user's week
 

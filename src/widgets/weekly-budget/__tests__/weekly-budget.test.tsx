@@ -1266,6 +1266,14 @@ describe('WeeklyBudget', () => {
       expect(screen.getByText('230%')).toBeInTheDocument()
       expect(screen.queryByText('100%')).not.toBeInTheDocument()
     })
+
+    it('shows no percentage when the effective limit is zero', () => {
+      mockWeeklyLimit = 0
+      render(<WeeklyBudget />)
+
+      // 2300 spent against a zero limit has no meaningful percentage.
+      expect(screen.queryByText(/^\d+%$/)).not.toBeInTheDocument()
+    })
   })
 
   describe('load errors', () => {

@@ -335,6 +335,7 @@ export function BucketEditor() {
       // MathInput commits on every blur: an unchanged income saves nothing.
       if (evaluated === salary) {
         setSalaryInputValue(formatAmountInput(evaluated))
+        setError('')
         return
       }
       try {

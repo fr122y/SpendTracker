@@ -676,4 +676,23 @@ describe('BucketEditor', () => {
     expect(salaryInput).toHaveValue('100000')
     expect(mockSetSalary).not.toHaveBeenCalled()
   })
+
+  it('clears the editor error when the saved income is typed back', () => {
+    mockSalary = 100000000
+    render(<BucketEditor />)
+
+    // A percentage whose amount exceeds the supported range is rejected.
+    const percentInput = screen.getByLabelText('Процент категории Накопления')
+    fireEvent.change(percentInput, { target: { value: '100000000' } })
+    fireEvent.blur(percentInput)
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(mockUpdateBuckets).not.toHaveBeenCalled()
+
+    const salaryInput = screen.getByLabelText('Месячный доход')
+    fireEvent.change(salaryInput, { target: { value: '100000000' } })
+    fireEvent.blur(salaryInput)
+
+    expect(mockSetSalary).not.toHaveBeenCalled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
 })

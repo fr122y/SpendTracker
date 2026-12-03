@@ -90,10 +90,12 @@ function BudgetProgress({
     1
   )
   // The label shows real spending against the limit, so it can pass 100%;
-  // the bar itself stays scaled to whichever is larger.
-  const spentPercent = Math.round(
-    (coverage.personalSpent / Math.max(coverage.totalAvailable, 1)) * 100
-  )
+  // the bar itself stays scaled to whichever is larger. A zero limit (a week
+  // before a shared budget's first limit) has no meaningful percentage.
+  const spentPercent =
+    coverage.totalAvailable > 0
+      ? Math.round((coverage.personalSpent / coverage.totalAvailable) * 100)
+      : null
   const labelId = useId()
 
   return (
@@ -103,14 +105,16 @@ function BudgetProgress({
           <span id={labelId} className="text-sm text-zinc-400">
             {label}
           </span>
-          <span
-            className={cn(
-              'font-mono text-sm font-medium',
-              isOverBudget ? 'text-red-400' : 'text-zinc-300'
-            )}
-          >
-            {spentPercent}%
-          </span>
+          {spentPercent !== null && (
+            <span
+              className={cn(
+                'font-mono text-sm font-medium',
+                isOverBudget ? 'text-red-400' : 'text-zinc-300'
+              )}
+            >
+              {spentPercent}%
+            </span>
+          )}
         </div>
         <div
           role="progressbar"
