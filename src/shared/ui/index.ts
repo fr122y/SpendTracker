@@ -11,6 +11,7 @@ export {
   type ResponsiveContainerProps,
 } from './responsive-container'
 export { EmptyState, type EmptyStateProps } from './empty-state'
+export { LoadError, type LoadErrorProps } from './load-error'
 export {
   Skeleton,
   SkeletonCircle,

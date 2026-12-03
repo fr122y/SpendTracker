@@ -16,7 +16,7 @@ import {
 import { useExpenseStore } from '@/entities/expense'
 import { useSessionStore } from '@/entities/session'
 import { type ExpenseScope, formatMoney } from '@/shared/lib'
-import { Button } from '@/shared/ui'
+import { Button, LoadError } from '@/shared/ui'
 
 import { DailySpendingChartSkeleton } from './daily-spending-chart-skeleton'
 import {
@@ -87,13 +87,18 @@ function CustomTooltip({ active, payload, scope }: CustomTooltipProps) {
 export function DailySpendingChart() {
   const [scope, setScope] = useState<ExpenseScope>('all')
   const { selectedDate, setSelectedDate } = useSessionStore()
-  const { expenses, isLoading } = useExpenseStore((state) => ({
+  const { expenses, isLoading, isError } = useExpenseStore((state) => ({
     expenses: state.expenses,
     isLoading: state.isLoading,
+    isError: state.isError,
   }))
 
   if (isLoading) {
     return <DailySpendingChartSkeleton />
+  }
+
+  if (isError) {
+    return <LoadError>Не удалось загрузить операции для графика.</LoadError>
   }
 
   const data = getDailySpendingData(expenses, selectedDate, scope)

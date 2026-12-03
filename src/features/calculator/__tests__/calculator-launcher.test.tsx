@@ -11,6 +11,7 @@ let mockSalary = 80000
 let mockBuckets: AllocationBucket[] = []
 let mockSettingsLoading = false
 let mockBucketsLoading = false
+let mockSettingsError = false
 
 jest.mock('@/shared/lib', () => ({
   ...jest.requireActual('@/shared/lib'),
@@ -28,8 +29,17 @@ jest.mock('@/entities/bucket', () => ({
 
 jest.mock('@/entities/settings', () => ({
   useSettingsStore: (
-    selector: (state: { salary: number; isLoading: boolean }) => unknown
-  ) => selector({ salary: mockSalary, isLoading: mockSettingsLoading }),
+    selector: (state: {
+      salary: number
+      isLoading: boolean
+      isError: boolean
+    }) => unknown
+  ) =>
+    selector({
+      salary: mockSalary,
+      isLoading: mockSettingsLoading,
+      isError: mockSettingsError,
+    }),
 }))
 
 const writeText = jest.fn<Promise<void>, [string]>()
@@ -39,6 +49,7 @@ beforeEach(() => {
   mockSalary = 80000
   mockSettingsLoading = false
   mockBucketsLoading = false
+  mockSettingsError = false
   mockBuckets = [
     { id: 'a', label: 'Подушка', percentage: 20 },
     { id: 'b', label: 'Инвестиции', percentage: 10 },
@@ -229,6 +240,26 @@ describe('CalculatorLauncher', () => {
       expect(result()).toHaveTextContent('80 001')
     }
   )
+
+  it('offers no value chips and names the failure while settings failed to load', () => {
+    mockSettingsError = true
+    mockSalary = 0
+    open()
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Не удалось загрузить настройки'
+    )
+    expect(
+      screen.queryByRole('group', { name: 'Значения из «Накоплений»' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /^Месячный доход · / })
+    ).not.toBeInTheDocument()
+
+    // The calculator itself still works.
+    press('2', 'Плюс', '3')
+    expect(result()).toHaveTextContent('5')
+  })
 
   it('separates a digit typed after a value with plus', () => {
     open()

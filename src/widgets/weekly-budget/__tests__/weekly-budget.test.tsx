@@ -22,6 +22,10 @@ let mockSettingsLoading = false
 let mockExpensesLoading = false
 let mockProjectsLoading = false
 let mockSharedBudgetsLoading = false
+let mockSettingsError = false
+let mockExpensesError = false
+let mockSharedBudgetsError = false
+const mockRefetchSharedBudgets = jest.fn()
 let mockProjects = [
   {
     id: 'project-1',
@@ -79,6 +83,7 @@ jest.mock('@/entities/settings', () => ({
   useSettingsStore: () => ({
     weeklyLimit: mockWeeklyLimit,
     isLoading: mockSettingsLoading,
+    isError: mockSettingsError,
     setWeeklyLimit: mockSetWeeklyLimit,
     setWeeklyLimitForDate: mockSetWeeklyLimit,
     getWeeklyLimitForDate: () => mockWeeklyLimit,
@@ -93,7 +98,11 @@ jest.mock('@/entities/expense', () => ({
       isLoading: boolean
     }) => unknown
   ) => {
-    const state = { expenses: mockExpenses, isLoading: mockExpensesLoading }
+    const state = {
+      expenses: mockExpenses,
+      isLoading: mockExpensesLoading,
+      isError: mockExpensesError,
+    }
     return selector ? selector(state) : state
   },
 }))
@@ -147,8 +156,10 @@ jest.mock('@/entities/shared-budget', () => ({
     isPending: false,
   }),
   useSharedBudgets: () => ({
-    data: mockSharedBudgets,
+    data: mockSharedBudgetsError ? undefined : mockSharedBudgets,
     isLoading: mockSharedBudgetsLoading,
+    isError: mockSharedBudgetsError,
+    refetch: mockRefetchSharedBudgets,
   }),
 }))
 
@@ -318,6 +329,9 @@ describe('WeeklyBudget', () => {
     mockExpensesLoading = false
     mockProjectsLoading = false
     mockSharedBudgetsLoading = false
+    mockSettingsError = false
+    mockExpensesError = false
+    mockSharedBudgetsError = false
     mockProjects = [
       {
         id: 'project-1',
@@ -1087,6 +1101,75 @@ describe('WeeklyBudget', () => {
 
       // 2300/10000 = 23%
       expect(screen.getByText('23%')).toBeInTheDocument()
+    })
+  })
+
+  describe('load errors', () => {
+    it('shows a settings load error instead of the default limit', () => {
+      mockSettingsError = true
+
+      render(<WeeklyBudget />)
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Не удалось загрузить настройки'
+      )
+      expect(screen.queryByDisplayValue('10000')).not.toBeInTheDocument()
+      expect(screen.queryAllByRole('progressbar')).toHaveLength(0)
+    })
+
+    it('keeps the limit field read-only and saves nothing while settings failed', () => {
+      mockSettingsError = true
+
+      render(<WeeklyBudget />)
+
+      const input = screen.getByLabelText('Лимит:')
+      expect(input).toHaveAttribute('readonly')
+      fireEvent.focus(input)
+      fireEvent.change(input, { target: { value: '20000' } })
+      fireEvent.blur(input)
+      fireEvent.keyDown(input, { key: 'Enter' })
+
+      expect(mockSetWeeklyLimit).not.toHaveBeenCalled()
+    })
+
+    it('shows an operations load error instead of zero spending', () => {
+      mockExpensesError = true
+
+      render(<WeeklyBudget />)
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Не удалось загрузить операции'
+      )
+      expect(screen.queryAllByRole('progressbar')).toHaveLength(0)
+      expect(screen.queryByText('Личный бюджет')).not.toBeInTheDocument()
+    })
+
+    it('shows a shared budget load error with retry instead of the create form', () => {
+      mockSharedBudgetsError = true
+
+      render(<WeeklyBudget />)
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Не удалось загрузить общие бюджеты'
+      )
+      expect(
+        screen.queryByLabelText('Название общего бюджета')
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: /Создать/ })
+      ).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Повторить' }))
+      expect(mockRefetchSharedBudgets).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps the personal budget usable while shared budgets failed', () => {
+      mockSharedBudgetsError = true
+
+      render(<WeeklyBudget />)
+
+      expect(screen.getByDisplayValue('10000')).not.toHaveAttribute('readonly')
+      expect(screen.getAllByRole('progressbar').length).toBeGreaterThan(0)
     })
   })
 })

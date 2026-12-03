@@ -23,6 +23,7 @@ const mockSetSalary = jest.fn()
 let mockSalary = 0
 let mockBucketsLoading = false
 let mockSettingsLoading = false
+let mockSettingsError = false
 let mockUseUnstableBucketRefs = false
 
 jest.mock('@/entities/bucket', () => ({
@@ -60,12 +61,14 @@ jest.mock('@/entities/settings', () => ({
     selector: (state: {
       salary: number
       isLoading: boolean
+      isError: boolean
       setSalary: jest.Mock
     }) => unknown
   ) =>
     selector({
       salary: mockSalary,
       isLoading: mockSettingsLoading,
+      isError: mockSettingsError,
       setSalary: mockSetSalary,
     }),
 }))
@@ -85,7 +88,43 @@ describe('BucketEditor', () => {
     mockSalary = 0
     mockBucketsLoading = false
     mockSettingsLoading = false
+    mockSettingsError = false
     mockUseUnstableBucketRefs = false
+  })
+
+  it('shows a settings load error and keeps income read-only and unsaved', () => {
+    mockSettingsError = true
+
+    render(<BucketEditor />)
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Не удалось загрузить настройки'
+    )
+    const salaryInput = screen.getByLabelText('Месячный доход')
+    expect(salaryInput).toHaveAttribute('readonly')
+    fireEvent.change(salaryInput, { target: { value: '100000' } })
+    fireEvent.blur(salaryInput)
+    fireEvent.keyDown(salaryInput, { key: 'Enter' })
+
+    expect(mockSetSalary).not.toHaveBeenCalled()
+    expect(salaryInput).toHaveValue('')
+  })
+
+  it('keeps bucket percentages editable while settings failed to load', async () => {
+    mockSettingsError = true
+
+    render(<BucketEditor />)
+
+    const savingsInput = screen.getByLabelText('Процент категории Накопления')
+    fireEvent.change(savingsInput, { target: { value: '25' } })
+    fireEvent.blur(savingsInput)
+
+    await waitFor(() => {
+      expect(mockUpdateBuckets).toHaveBeenCalledWith([
+        { ...defaultBuckets[0], percentage: 25 },
+        defaultBuckets[1],
+      ])
+    })
   })
 
   it('does not loop when store returns a new buckets array reference', () => {

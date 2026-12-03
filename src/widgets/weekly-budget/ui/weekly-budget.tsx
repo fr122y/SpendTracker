@@ -30,7 +30,14 @@ import {
   formatMoney,
   formatAmountInput,
 } from '@/shared/lib'
-import { Button, ConfirmDialog, Input, MathInput, Select } from '@/shared/ui'
+import {
+  Button,
+  ConfirmDialog,
+  Input,
+  LoadError,
+  MathInput,
+  Select,
+} from '@/shared/ui'
 
 import { WeeklyBudgetSkeleton } from './weekly-budget-skeleton'
 
@@ -220,6 +227,7 @@ function PersonalBudgetSection({
   onLimitChange,
   projectById,
   pocketById,
+  isSettingsUnavailable,
 }: {
   coverage: WeeklyBudgetCoverage
   inputValue: string
@@ -227,6 +235,11 @@ function PersonalBudgetSection({
   onLimitChange: (value: string, evaluated: number | null) => void
   projectById: Map<string, Project>
   pocketById: Map<string, { id: string; name: string }>
+  /**
+   * Settings failed to load: the limit is unknown, so coverage is not shown
+   * and the limit field is read-only.
+   */
+  isSettingsUnavailable: boolean
 }) {
   const limitInputId = useId()
 
@@ -236,6 +249,52 @@ function PersonalBudgetSection({
         <h3 className="text-sm font-medium text-zinc-200">Личный бюджет</h3>
       </div>
 
+      {isSettingsUnavailable ? (
+        <LoadError>
+          Не удалось загрузить настройки: лимит недели неизвестен.
+        </LoadError>
+      ) : (
+        <PersonalBudgetCoverage
+          coverage={coverage}
+          projectById={projectById}
+          pocketById={pocketById}
+        />
+      )}
+
+      <div className="space-y-1">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <label
+            htmlFor={limitInputId}
+            className="text-xs text-zinc-400 sm:text-sm"
+          >
+            Лимит:
+          </label>
+          <MathInput
+            id={limitInputId}
+            value={isSettingsUnavailable ? '' : inputValue}
+            onValueChange={onLimitChange}
+            error={limitError ?? undefined}
+            readOnly={isSettingsUnavailable}
+            className="w-24 sm:w-32"
+          />
+          <span className="text-xs text-zinc-500 sm:text-sm">₽</span>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function PersonalBudgetCoverage({
+  coverage,
+  projectById,
+  pocketById,
+}: {
+  coverage: WeeklyBudgetCoverage
+  projectById: Map<string, Project>
+  pocketById: Map<string, { id: string; name: string }>
+}) {
+  return (
+    <>
       <BudgetProgress
         coverage={coverage}
         label="Покрытие недели"
@@ -324,26 +383,7 @@ function PersonalBudgetSection({
           </div>
         )}
       </div>
-
-      <div className="space-y-1">
-        <div className="flex items-center gap-2 sm:gap-3">
-          <label
-            htmlFor={limitInputId}
-            className="text-xs text-zinc-400 sm:text-sm"
-          >
-            Лимит:
-          </label>
-          <MathInput
-            id={limitInputId}
-            value={inputValue}
-            onValueChange={onLimitChange}
-            error={limitError ?? undefined}
-            className="w-24 sm:w-32"
-          />
-          <span className="text-xs text-zinc-500 sm:text-sm">₽</span>
-        </div>
-      </div>
-    </section>
+    </>
   )
 }
 
@@ -650,25 +690,41 @@ export function WeeklyBudget() {
     weeklyLimit,
     setWeeklyLimitForDate,
     isLoading: isSettingsLoading,
+    isError: isSettingsError,
   } = useSettingsStore((state) => ({
     weeklyLimit: state.getWeeklyLimitForDate(selectedDate),
     setWeeklyLimitForDate: state.setWeeklyLimitForDate,
     isLoading: state.isLoading,
+    isError: state.isError,
   }))
-  const { expenses, isLoading: isExpensesLoading } = useExpenseStore(
-    (state) => ({
-      expenses: state.expenses,
-      isLoading: state.isLoading,
-    })
-  )
+  const {
+    expenses,
+    isLoading: isExpensesLoading,
+    isError: isExpensesError,
+  } = useExpenseStore((state) => ({
+    expenses: state.expenses,
+    isLoading: state.isLoading,
+    isError: state.isError,
+  }))
   const { projects, isLoading: isProjectsLoading } = useProjectStore(
     (state) => ({
       projects: state.projects,
       isLoading: state.isLoading,
     })
   )
-  const { data: sharedBudgets = [], isLoading: isSharedBudgetsLoading } =
-    useSharedBudgets()
+  const {
+    data: sharedBudgetsData,
+    isLoading: isSharedBudgetsLoading,
+    isError: hasSharedBudgetsQueryError,
+    refetch: refetchSharedBudgets,
+  } = useSharedBudgets()
+  const sharedBudgets = useMemo(
+    () => sharedBudgetsData ?? [],
+    [sharedBudgetsData]
+  )
+  // Only a failed first load is an error; a failed refresh keeps the list.
+  const isSharedBudgetsError =
+    hasSharedBudgetsQueryError && sharedBudgetsData === undefined
   const { data: pockets = [], isLoading: arePocketsLoading } = usePockets()
   const [inputValue, setInputValue] = useState(formatAmountInput(weeklyLimit))
   const [limitError, setLimitError] = useState<string | null>(null)
@@ -712,6 +768,9 @@ export function WeeklyBudget() {
   }
 
   const handleLimitChange = (value: string, evaluated: number | null) => {
+    // The limit is unknown while settings failed to load: nothing is saved.
+    if (isSettingsError) return
+
     if (evaluated === null) {
       setInputValue(value)
       return
@@ -727,17 +786,30 @@ export function WeeklyBudget() {
     setWeeklyLimitForDate(selectedDate, evaluated)
   }
 
+  const header = (
+    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+      <h2 className="text-base font-medium text-zinc-100 sm:text-lg">
+        Бюджет на неделю
+      </h2>
+      <span className="text-xs text-zinc-500 sm:text-sm">
+        {formatWeekDate(personalCoverage.start)} -{' '}
+        {formatWeekDate(personalCoverage.end)}
+      </span>
+    </div>
+  )
+
+  if (isExpensesError) {
+    return (
+      <div className="flex flex-col gap-3 sm:gap-4">
+        {header}
+        <LoadError>Не удалось загрузить операции.</LoadError>
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-3 sm:gap-4">
-      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="text-base font-medium text-zinc-100 sm:text-lg">
-          Бюджет на неделю
-        </h2>
-        <span className="text-xs text-zinc-500 sm:text-sm">
-          {formatWeekDate(personalCoverage.start)} -{' '}
-          {formatWeekDate(personalCoverage.end)}
-        </span>
-      </div>
+      {header}
 
       <PersonalBudgetSection
         coverage={personalCoverage}
@@ -746,14 +818,24 @@ export function WeeklyBudget() {
         onLimitChange={handleLimitChange}
         projectById={projectById}
         pocketById={pocketById}
+        isSettingsUnavailable={isSettingsError}
       />
 
-      <SharedBudgetSection
-        budgets={sharedBudgets}
-        activeBudget={activeSharedBudget}
-        coverage={sharedCoverage}
-        selectedDate={selectedDate}
-      />
+      {isSharedBudgetsError ? (
+        <section className="space-y-3 border-t border-zinc-800 pt-3">
+          <h3 className="text-sm font-medium text-zinc-200">Общий бюджет</h3>
+          <LoadError onRetry={() => void refetchSharedBudgets()}>
+            Не удалось загрузить общие бюджеты.
+          </LoadError>
+        </section>
+      ) : (
+        <SharedBudgetSection
+          budgets={sharedBudgets}
+          activeBudget={activeSharedBudget}
+          coverage={sharedCoverage}
+          selectedDate={selectedDate}
+        />
+      )}
     </div>
   )
 }

@@ -81,4 +81,28 @@ describe('useProjectStore', () => {
       expect(result.current.projects).toHaveLength(0)
     })
   })
+
+  it('reports a failed first load instead of an empty project list', async () => {
+    const { getProjects } = await import('@/shared/api')
+    jest.mocked(getProjects).mockRejectedValueOnce(new Error('network'))
+    const wrapper = createWrapper()
+    const { result } = renderHook(() => useProjectStore(), { wrapper })
+
+    expect(result.current.isError).toBe(false)
+
+    await waitFor(() => {
+      expect(result.current.isError).toBe(true)
+    })
+    expect(result.current.isLoading).toBe(false)
+  })
+
+  it('does not report an error after a successful load', async () => {
+    const wrapper = createWrapper()
+    const { result } = renderHook(() => useProjectStore(), { wrapper })
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false)
+    })
+    expect(result.current.isError).toBe(false)
+  })
 })

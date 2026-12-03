@@ -17,7 +17,7 @@ import {
   getDailyOperations,
   formatMoney,
 } from '@/shared/lib'
-import { Button, EmptyState } from '@/shared/ui'
+import { Button, EmptyState, LoadError } from '@/shared/ui'
 
 import { ExpenseLogSkeleton } from './expense-log-skeleton'
 
@@ -52,11 +52,14 @@ export function ExpenseLog() {
     'all'
   )
   const selectedDate = useSessionStore((state) => state.selectedDate)
-  const { expenses, isLoading, updateExpense } = useExpenseStore((state) => ({
-    expenses: state.expenses,
-    isLoading: state.isLoading,
-    updateExpense: state.updateExpense,
-  }))
+  const { expenses, isLoading, isError, updateExpense } = useExpenseStore(
+    (state) => ({
+      expenses: state.expenses,
+      isLoading: state.isLoading,
+      isError: state.isError,
+      updateExpense: state.updateExpense,
+    })
+  )
   const deleteExpense = useDeleteExpenseWithUndo()
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null)
   const editingExpense = editingExpenseId
@@ -83,6 +86,11 @@ export function ExpenseLog() {
 
   if (isLoading) {
     return <ExpenseLogSkeleton />
+  }
+
+  // An empty day and a zero total would misstate a failed load.
+  if (isError) {
+    return <LoadError>Не удалось загрузить операции.</LoadError>
   }
 
   const dailyOperations = getDailyOperations(expenses, selectedDate)
