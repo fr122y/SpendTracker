@@ -620,6 +620,34 @@ describe('expense-actions shared budget access', () => {
       })
     })
 
+    it('looks the category up among the categories of the signed-in user', async () => {
+      const drizzle = jest.requireMock('drizzle-orm') as {
+        and: jest.Mock
+        eq: jest.Mock
+      }
+      drizzle.and.mockImplementation((...conditions: unknown[]) => ({
+        and: conditions,
+      }))
+      drizzle.eq.mockImplementation((column: unknown, value: unknown) => ({
+        eq: [column, value],
+      }))
+      mockCategoryLookup([{ name: 'Продукты', emoji: '🛒' }])
+
+      try {
+        await updateExpense('purchase-1', { category: 'Продукты' })
+      } finally {
+        drizzle.and.mockImplementation(() => ({}))
+        drizzle.eq.mockImplementation(() => ({}))
+      }
+
+      expect(dbModule.__mocks.categoryWhere).toHaveBeenCalledWith({
+        and: [
+          { eq: ['category.userId', 'user-1'] },
+          { eq: ['category.name', 'Продукты'] },
+        ],
+      })
+    })
+
     it('rejects a category the user does not have before writing', async () => {
       mockCategoryLookup([])
 

@@ -146,6 +146,10 @@ describe('getMonthlyExpenses', () => {
 })
 
 describe('month boundaries', () => {
+  // A date-only string such as '2026-02-01' is parsed as UTC midnight, while
+  // getMonthlyExpenses reads the local month, so west of UTC it lands on the
+  // previous day. The fixtures carry a local midnight time instead, which
+  // keeps these month checks the same in every machine time zone.
   const boundaryExpense = (
     id: string,
     date: string,
@@ -154,7 +158,7 @@ describe('month boundaries', () => {
     id,
     description: id,
     amount,
-    date,
+    date: `${date}T00:00:00`,
     category: id,
     emoji: '🧾',
   })

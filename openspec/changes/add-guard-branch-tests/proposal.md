@@ -6,9 +6,10 @@
 
 ## What Changes
 
-- Тесты на защитные ветки в `src/shared/api/__tests__/`, `src/entities/expense/__tests__/`, `src/entities/pocket/__tests__/`, `src/features/auth/__tests__/`, `src/shared/lib/__tests__/`, `src/app/api/webhooks/resend/__tests__/`, `src/widgets/dashboard-grid/__tests__/`, `src/features/add-expense/__tests__/`, `src/features/manage-categories/__tests__/` и новый `src/entities/category/__tests__/category-helpers.test.ts`. Каждый новый тест падает, если сломать защищаемую ветку.
+- Тесты на защитные ветки в `src/shared/api/__tests__/`, `src/entities/expense/__tests__/`, `src/entities/pocket/__tests__/`, `src/features/auth/__tests__/`, `src/shared/lib/__tests__/`, `src/widgets/dashboard-grid/__tests__/`, `src/features/manage-categories/__tests__/` и новый `src/entities/category/__tests__/category-helpers.test.ts`. Каждый новый тест падает, если сломать защищаемую ветку. Ответ 500 вебхука Resend и ветку `ExpenseForm` с исчезнувшей категорией уже ловят тесты PR #155 и PR #153; они не дублируются.
 - Моки `weekly-budget.test.tsx`, `analysis-dashboard.test.tsx` и `CategoryManager.test.tsx` используют настоящие функции через `jest.requireActual` вместо копий.
 - Тест локальной недели в `finance-selectors.test.ts` не зависит от часового пояса машины: чтения UTC у `Date` и `toISOString` подменяются так, чтобы вернуть предыдущий день.
+- Новые тесты границ месяца в `finance-selectors.test.ts` берут даты с локальной полуночью, поэтому проходят и падают одинаково в любом часовом поясе. Сам `getMonthlyExpenses` читает дату вида `2026-02-01` как полночь UTC и западнее UTC относит её к предыдущему месяцу; это ошибка кода приложения, она передана владельцу и в этом изменении не правится.
 - E2E `no-horizontal-scroll.spec.ts`, `responsive-layout.spec.ts`, `viewport-resize.spec.ts` и `e2e/utils/viewport-helpers.ts` ждут перестройки раскладки через `expect.poll`, а не фиксированную паузу. Спецификации e2e не добавляются и не удаляются.
 - Ни один тест не удаляется и не пропускается, число тестов в существующих файлах не уменьшается.
 
