@@ -15,7 +15,7 @@ import {
   getProjectOperations,
   getProjectSpent,
 } from '@/shared/lib'
-import { Button, ConfirmDialog, EmptyState } from '@/shared/ui'
+import { Button, ConfirmDialog, EmptyState, LoadError } from '@/shared/ui'
 
 import { ProjectsSkeleton } from './projects-skeleton'
 
@@ -32,24 +32,34 @@ export function ProjectsSection() {
   const {
     projects,
     isLoading: isProjectsLoading,
+    isError: isProjectsError,
     deleteProject,
   } = useProjectStore((state) => ({
     projects: state.projects,
     isLoading: state.isLoading,
+    isError: state.isError,
     deleteProject: state.deleteProject,
   }))
   const {
     expenses,
     isLoading: isExpensesLoading,
+    isError: isExpensesError,
     deleteExpense,
   } = useExpenseStore((state) => ({
     expenses: state.expenses,
     isLoading: state.isLoading,
+    isError: state.isError,
     deleteExpense: state.deleteExpense,
   }))
 
   if (isProjectsLoading || isExpensesLoading) {
     return <ProjectsSkeleton />
+  }
+
+  // Without operations every project would show zero spent, so either failure
+  // hides the section.
+  if (isProjectsError || isExpensesError) {
+    return <LoadError>Не удалось загрузить проекты.</LoadError>
   }
 
   const toggleExpanded = (projectId: string) => {

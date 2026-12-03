@@ -124,6 +124,12 @@ interface SettingsState {
   advanceDay: number
   salary: number
   isLoading: boolean
+  /**
+   * The first load failed: the values above are defaults, not the user's
+   * settings, so nothing may be shown or saved from them. Every setter does
+   * nothing in this state.
+   */
+  isError: boolean
   setWeeklyLimit: (limit: number) => void
   setWeeklyLimitForDate: (date: Date, limit: number) => void
   getWeeklyLimitForDate: (date: Date) => number
@@ -143,10 +149,13 @@ const DEFAULT_SETTINGS: Settings = {
 export function useSettingsStore(): SettingsState
 export function useSettingsStore<T>(selector: (state: SettingsState) => T): T
 export function useSettingsStore<T>(selector?: (state: SettingsState) => T) {
-  const { data, isLoading } = useSettings()
+  const { data, isLoading, isError: hasQueryError } = useSettings()
   const updateSettings = useUpdateSettings()
   const setWeeklyLimitForWeek = useSetWeeklyLimitForWeek()
 
+  // Cached settings that failed to refresh are still the user's; only a failed
+  // first load leaves the defaults below in place of real settings.
+  const isError = hasQueryError && data === undefined
   const settings = data ?? DEFAULT_SETTINGS
   const currentWeeklyLimit = getEffectiveWeeklyLimit(
     settings.weeklyLimits,
@@ -161,11 +170,14 @@ export function useSettingsStore<T>(selector?: (state: SettingsState) => T) {
     advanceDay: settings.advanceDay,
     salary: settings.salary,
     isLoading,
+    isError,
     setWeeklyLimit: (limit) => {
+      if (isError) return
       const effectiveWeekStart = getWeekBoundaries(new Date()).start
       setWeeklyLimitForWeek.mutate({ effectiveWeekStart, amount: limit })
     },
     setWeeklyLimitForDate: (date, limit) => {
+      if (isError) return
       const effectiveWeekStart = getWeekBoundaries(date).start
       setWeeklyLimitForWeek.mutate({ effectiveWeekStart, amount: limit })
     },
@@ -177,12 +189,15 @@ export function useSettingsStore<T>(selector?: (state: SettingsState) => T) {
       )
     },
     setSalaryDay: (day) => {
+      if (isError) return
       updateSettings.mutate({ salaryDay: day })
     },
     setAdvanceDay: (day) => {
+      if (isError) return
       updateSettings.mutate({ advanceDay: day })
     },
     setSalary: (salary) => {
+      if (isError) return
       updateSettings.mutate({ salary })
     },
   }

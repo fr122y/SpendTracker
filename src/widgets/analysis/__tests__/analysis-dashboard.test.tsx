@@ -46,6 +46,7 @@ let mockExpenses: Expense[] = [
 
 let mockSelectedDate = new Date(2026, 0, 15) // Jan 15, 2026
 let mockIsLoading = false
+let mockIsError = false
 
 // Mock query hooks with legacy aliases for the current component implementation
 jest.mock('@/features/edit-expense', () => ({
@@ -68,9 +69,17 @@ jest.mock('@/features/edit-expense', () => ({
 jest.mock('@/entities/expense', () => ({
   useExpenses: () => ({ data: mockExpenses, isLoading: false }),
   useExpenseStore: (
-    selector?: (state: { expenses: Expense[]; isLoading: boolean }) => unknown
+    selector?: (state: {
+      expenses: Expense[]
+      isLoading: boolean
+      isError: boolean
+    }) => unknown
   ) => {
-    const state = { expenses: mockExpenses, isLoading: mockIsLoading }
+    const state = {
+      expenses: mockExpenses,
+      isLoading: mockIsLoading,
+      isError: mockIsError,
+    }
     return selector ? selector(state) : state
   },
 }))
@@ -233,6 +242,7 @@ jest.mock('@/shared/ui', () => ({
 describe('AnalysisDashboard', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    mockIsError = false
     mockPersonalCategories = []
     mockSharedCategories = []
     mockIsLoading = false
@@ -274,6 +284,18 @@ describe('AnalysisDashboard', () => {
   })
 
   describe('rendering', () => {
+    it('renders a load error instead of empty data when expenses failed to load', () => {
+      mockIsError = true
+      mockExpenses = []
+
+      render(<AnalysisDashboard />)
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Не удалось загрузить операции для анализа.'
+      )
+      expect(screen.queryByText(/Анализ за/)).not.toBeInTheDocument()
+    })
+
     it('renders skeleton while expenses are loading', () => {
       mockIsLoading = true
 

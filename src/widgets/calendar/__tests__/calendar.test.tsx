@@ -14,6 +14,8 @@ const mockSetAdvanceDay = jest.fn()
 let mockSelectedDate = new Date(2026, 0, 22)
 let mockExpenseLoading = false
 let mockSettingsLoading = false
+let mockExpenseError = false
+let mockSettingsError = false
 let mockExpenses: Array<{ date: string; sharedBudgetId?: string }> = []
 
 jest.mock('@/entities/session', () => ({
@@ -31,8 +33,14 @@ jest.mock('@/entities/expense', () => ({
     selector: (state: {
       expenses: Array<{ date: string; sharedBudgetId?: string }>
       isLoading: boolean
+      isError: boolean
     }) => unknown
-  ) => selector({ expenses: mockExpenses, isLoading: mockExpenseLoading }),
+  ) =>
+    selector({
+      expenses: mockExpenses,
+      isLoading: mockExpenseLoading,
+      isError: mockExpenseError,
+    }),
 }))
 
 let mockSalaryDay = 10
@@ -53,6 +61,7 @@ jest.mock('@/entities/settings', () => ({
     salaryDay: mockSalaryDay,
     advanceDay: mockAdvanceDay,
     isLoading: mockSettingsLoading,
+    isError: mockSettingsError,
     setSalaryDay: mockSetSalaryDay,
     setAdvanceDay: mockSetAdvanceDay,
   }),
@@ -66,7 +75,53 @@ describe('Calendar', () => {
     mockExpenses = []
     mockExpenseLoading = false
     mockSettingsLoading = false
+    mockExpenseError = false
+    mockSettingsError = false
     mockSelectedDate = new Date(2026, 0, 22)
+  })
+
+  describe('load errors', () => {
+    it('shows an operations load error instead of empty markers', () => {
+      mockExpenseError = true
+      mockExpenses = [{ date: '2026-01-15' }]
+
+      render(<Calendar />)
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Не удалось загрузить операции'
+      )
+      expect(screen.queryByText('Операция')).not.toBeInTheDocument()
+      // Days stay selectable: choosing a date does not depend on operations.
+      fireEvent.click(screen.getByText('15'))
+      expect(mockSetSelectedDate).toHaveBeenCalled()
+    })
+
+    it('shows a settings load error instead of default paydays', () => {
+      mockSettingsError = true
+
+      render(<Calendar />)
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Не удалось загрузить настройки'
+      )
+      expect(screen.queryByText(/Зарплата:/)).not.toBeInTheDocument()
+      expect(screen.queryByText(/Аванс:/)).not.toBeInTheDocument()
+      expect(screen.queryByTestId('payday-dots')).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: /Зарплата|Аванс/ })
+      ).not.toBeInTheDocument()
+    })
+
+    it('offers no payday editing while settings failed', () => {
+      mockSettingsError = true
+
+      render(<Calendar />)
+
+      expect(screen.queryByLabelText('День зарплаты')).not.toBeInTheDocument()
+      expect(screen.queryByLabelText('День аванса')).not.toBeInTheDocument()
+      expect(mockSetSalaryDay).not.toHaveBeenCalled()
+      expect(mockSetAdvanceDay).not.toHaveBeenCalled()
+    })
   })
 
   it('renders skeleton while data is loading', () => {

@@ -4,6 +4,7 @@ import {
   isPendingId,
   isPendingIdLostError,
   isTempId,
+  MAX_TRACKED_PENDING_IDS,
   PendingIdLostError,
   replaceRecordId,
   resetPendingIds,
@@ -101,6 +102,25 @@ describe('pending ids', () => {
     unsubscribe()
     trackPendingId('temp-2').reject()
     expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  it('forgets the oldest settled ids above the limit and keeps unsettled ones', async () => {
+    const waiting = trackPendingId('temp-waiting')
+    trackPendingId('temp-oldest').resolve('real-oldest')
+    // One id more than the limit in all.
+    const last = MAX_TRACKED_PENDING_IDS - 2
+    for (let index = 0; index <= last; index += 1) {
+      trackPendingId(`temp-${index}`).resolve(`real-${index}`)
+    }
+
+    // The oldest settled mapping made room; an unsettled create never does.
+    expect(getKnownId('temp-oldest')).toBeUndefined()
+    expect(getKnownId('temp-0')).toBe('real-0')
+    expect(getKnownId(`temp-${last}`)).toBe(`real-${last}`)
+    expect(isPendingId('temp-waiting')).toBe(true)
+    const result = resolveId('temp-waiting')
+    waiting.resolve('real-waiting')
+    await expect(result).resolves.toBe('real-waiting')
   })
 
   it('replaces one row id and keeps its fields', () => {

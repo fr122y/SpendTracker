@@ -6,7 +6,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useBucketStore } from '@/entities/bucket'
 import { useSettingsStore } from '@/entities/settings'
 import { cn, formatAmountInput } from '@/shared/lib'
-import { Button, ConfirmDialog, Input, MathInput } from '@/shared/ui'
+import { Button, ConfirmDialog, Input, LoadError, MathInput } from '@/shared/ui'
 
 import { BucketEditorSkeleton } from './bucket-editor-skeleton'
 import {
@@ -70,10 +70,12 @@ export function BucketEditor() {
   const {
     salary,
     isLoading: isSettingsLoading,
+    isError: isSettingsError,
     setSalary,
   } = useSettingsStore((state) => ({
     salary: state.salary,
     isLoading: state.isLoading,
+    isError: state.isError,
     setSalary: state.setSalary,
   }))
 
@@ -277,6 +279,9 @@ export function BucketEditor() {
   }
 
   const handleSalaryChange = (value: string, evaluated: number | null) => {
+    // The default 0 is not the user's income: saving over it would erase it.
+    if (isSettingsError) return
+
     if (evaluated !== null) {
       try {
         const nextIncomeKopecks = rublesToKopecks(evaluated)
@@ -313,11 +318,17 @@ export function BucketEditor() {
         >
           Месячный доход
         </label>
+        {isSettingsError && (
+          <LoadError>
+            Не удалось загрузить настройки: месячный доход неизвестен.
+          </LoadError>
+        )}
         <div className="flex items-center gap-2">
           <MathInput
             id="salary-input"
-            value={salaryInputValue}
+            value={isSettingsError ? '' : salaryInputValue}
             onValueChange={handleSalaryChange}
+            readOnly={isSettingsError}
             placeholder="Введите сумму"
             allowZero
           />

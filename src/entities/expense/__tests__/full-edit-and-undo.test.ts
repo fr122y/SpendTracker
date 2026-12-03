@@ -12,12 +12,15 @@ import {
   EXPENSE_DELETED_TOAST,
   useDeleteExpenseWithUndo,
   useExpenses,
+  useExpenseStore,
   useUpdateExpense,
 } from '../model/queries'
 
 import type { Expense } from '@/shared/types'
 
-jest.mock('sonner', () => ({ toast: jest.fn() }))
+jest.mock('sonner', () => ({
+  toast: Object.assign(jest.fn(), { dismiss: jest.fn() }),
+}))
 
 jest.mock('@/shared/lib', () => ({
   showMutationRollbackToast: jest.fn(),
@@ -143,12 +146,21 @@ describe('delete with undo', () => {
     )
   }
 
-  function undoAction() {
-    const options = (toast as unknown as jest.Mock).mock.calls.at(-1)?.[1]
-    return options.action as { label: string; onClick: () => void }
+  function toastOptions() {
+    return (toast as unknown as jest.Mock).mock.calls.at(-1)?.[1] as {
+      id: string
+      duration: number
+      onAutoClose: () => void
+      onDismiss: () => void
+      action: { label: string; onClick: () => void }
+    }
   }
 
-  it('hides the row at once and deletes on the server after the undo window', async () => {
+  function undoAction() {
+    return toastOptions().action
+  }
+
+  it('hides the row at once and deletes on the server when the toast closes by itself', async () => {
     const queryClient = createClient([lunch])
     const { result } = renderDeleteHook(queryClient)
 
@@ -157,16 +169,50 @@ describe('delete with undo', () => {
     expect(result.current.expenses.data).toEqual([])
     expect(toast).toHaveBeenCalledWith(
       EXPENSE_DELETED_TOAST,
-      expect.objectContaining({ duration: EXPENSE_DELETE_UNDO_MS })
+      expect.objectContaining({
+        id: 'expense-delete-lunch',
+        duration: EXPENSE_DELETE_UNDO_MS,
+      })
     )
     expect(undoAction().label).toBe(EXPENSE_DELETE_UNDO_LABEL)
     expect(deleteExpense).not.toHaveBeenCalled()
 
+    act(() => toastOptions().onAutoClose())
+
+    await waitFor(() => expect(deleteExpense).toHaveBeenCalledWith('lunch'))
+    expect(deleteExpense).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the undo while the toast is held open past the window', async () => {
+    const queryClient = createClient([lunch])
+    const { result } = renderDeleteHook(queryClient)
+
+    act(() => result.current.deleteWithUndo('lunch'))
+    // A cursor over the toast pauses it: no other timer may commit.
+    await act(async () => {
+      jest.advanceTimersByTime(EXPENSE_DELETE_UNDO_MS * 3)
+    })
+    expect(deleteExpense).not.toHaveBeenCalled()
+
+    act(() => undoAction().onClick())
+    expect(result.current.expenses.data).toEqual([lunch])
+    act(() => toastOptions().onDismiss())
     await act(async () => {
       jest.advanceTimersByTime(EXPENSE_DELETE_UNDO_MS)
     })
+    expect(deleteExpense).not.toHaveBeenCalled()
+  })
+
+  it('deletes at once when the toast is closed with its close button', async () => {
+    const queryClient = createClient([lunch])
+    const { result } = renderDeleteHook(queryClient)
+
+    act(() => result.current.deleteWithUndo('lunch'))
+    act(() => toastOptions().onDismiss())
 
     await waitFor(() => expect(deleteExpense).toHaveBeenCalledWith('lunch'))
+    act(() => toastOptions().onAutoClose())
+    expect(deleteExpense).toHaveBeenCalledTimes(1)
   })
 
   it('restores the row and never calls the server when undone', async () => {
@@ -199,8 +245,10 @@ describe('delete with undo', () => {
     visibility.mockRestore()
 
     await waitFor(() => expect(deleteExpense).toHaveBeenCalledWith('lunch'))
+    expect(toast.dismiss).toHaveBeenCalledWith('expense-delete-lunch')
     // The undo arriving after the commit has nothing to cancel.
     act(() => undoAction().onClick())
+    act(() => toastOptions().onAutoClose())
     await act(async () => {
       jest.advanceTimersByTime(EXPENSE_DELETE_UNDO_MS)
     })
@@ -216,5 +264,44 @@ describe('delete with undo', () => {
 
     await waitFor(() => expect(deleteExpense).toHaveBeenCalledWith('lunch'))
     expect(deleteExpense).toHaveBeenCalledTimes(1)
+    expect(toast.dismiss).toHaveBeenCalledWith('expense-delete-lunch')
+  })
+})
+
+describe('expense store load state', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  function renderStore(queryClient: QueryClient) {
+    return renderHook(() => useExpenseStore(), {
+      wrapper: createWrapper(queryClient),
+    })
+  }
+
+  it('reports a failed first load as an error, not as an empty list', async () => {
+    ;(getExpenses as jest.Mock).mockRejectedValue(new Error('offline'))
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const { result } = renderStore(queryClient)
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(result.current.isLoading).toBe(false)
+    expect(result.current.expenses).toEqual([])
+  })
+
+  it('keeps showing loaded data when a later refetch fails', async () => {
+    ;(getExpenses as jest.Mock).mockRejectedValue(new Error('offline'))
+    const queryClient = createClient([lunch])
+    const { result } = renderStore(queryClient)
+
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ['expenses'] })
+    })
+
+    expect(queryClient.getQueryState(['expenses'])?.status).toBe('error')
+    expect(result.current.isError).toBe(false)
+    expect(result.current.expenses).toEqual([lunch])
   })
 })
