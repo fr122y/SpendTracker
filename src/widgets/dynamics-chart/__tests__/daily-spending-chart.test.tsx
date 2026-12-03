@@ -1,6 +1,9 @@
 import { render, screen, fireEvent, within } from '@testing-library/react'
 
-import { DailySpendingChart } from '../ui/daily-spending-chart'
+import {
+  DailySpendingChart,
+  getStackedBarRadius,
+} from '../ui/daily-spending-chart'
 
 import type { Expense } from '@/shared/types'
 
@@ -15,6 +18,8 @@ jest.mock('@/entities/session', () => ({
 }))
 
 let mockExpenses: Expense[] = []
+// The `shape` prop each mocked Bar received, by its data key.
+const mockBarShapes: Record<string, unknown> = {}
 let mockIsLoading = false
 let mockIsError = false
 
@@ -86,13 +91,21 @@ jest.mock('recharts', () => {
       dataKey,
       onClick,
       children,
+      radius,
+      shape,
     }: {
       dataKey: string
       onClick: (data: unknown) => void
       children?: React.ReactNode
+      radius?: unknown
+      shape?: unknown
     }) => (
       <div
         data-testid={`bar-${dataKey}`}
+        data-radius={radius === undefined ? undefined : JSON.stringify(radius)}
+        ref={() => {
+          mockBarShapes[dataKey] = shape
+        }}
         onClick={() =>
           onClick({
             day: 15,
@@ -666,6 +679,76 @@ describe('DailySpendingChart', () => {
       expect(screen.getByTestId('dynamics-header-project')).toHaveTextContent(
         'Проекты: 5 000 ₽'
       )
+    })
+  })
+
+  describe('stacked bar corners', () => {
+    const day = (
+      personalAmount: number,
+      sharedAmount: number,
+      projectAmount: number
+    ) => ({ personalAmount, sharedAmount, projectAmount })
+    const ROUNDED = [4, 4, 0, 0]
+    const FLAT = [0, 0, 0, 0]
+
+    it('rounds only the top non-zero segment of a day', () => {
+      expect(getStackedBarRadius(day(100, 0, 0), 'personalAmount')).toEqual(
+        ROUNDED
+      )
+
+      expect(getStackedBarRadius(day(100, 50, 0), 'personalAmount')).toEqual(
+        FLAT
+      )
+      expect(getStackedBarRadius(day(100, 50, 0), 'sharedAmount')).toEqual(
+        ROUNDED
+      )
+
+      const fullDay = day(100, 50, 25)
+      expect(getStackedBarRadius(fullDay, 'personalAmount')).toEqual(FLAT)
+      expect(getStackedBarRadius(fullDay, 'sharedAmount')).toEqual(FLAT)
+      expect(getStackedBarRadius(fullDay, 'projectAmount')).toEqual(ROUNDED)
+    })
+
+    it('skips empty segments above when choosing the top one', () => {
+      expect(getStackedBarRadius(day(100, 0, 25), 'personalAmount')).toEqual(
+        FLAT
+      )
+      expect(getStackedBarRadius(day(100, 0, 25), 'projectAmount')).toEqual(
+        ROUNDED
+      )
+      expect(getStackedBarRadius(day(0, 50, 0), 'sharedAmount')).toEqual(
+        ROUNDED
+      )
+      expect(getStackedBarRadius(day(0, 50, 0), 'personalAmount')).toEqual(FLAT)
+      expect(getStackedBarRadius(day(0, 0, 0), 'projectAmount')).toEqual(FLAT)
+    })
+
+    it('draws every stacked bar through a per-day shape instead of one radius', () => {
+      render(<DailySpendingChart />)
+
+      const keys = ['personalAmount', 'sharedAmount', 'projectAmount'] as const
+      for (const key of keys) {
+        expect(screen.getByTestId(`bar-${key}`)).not.toHaveAttribute(
+          'data-radius'
+        )
+        expect(typeof mockBarShapes[key]).toBe('function')
+      }
+
+      const renderShape = (key: (typeof keys)[number]) =>
+        (
+          mockBarShapes[key] as (props: object) => {
+            props: { radius?: unknown }
+          }
+        )({
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 20,
+          payload: day(100, 50, 0),
+        })
+
+      expect(renderShape('personalAmount').props.radius).toEqual(FLAT)
+      expect(renderShape('sharedAmount').props.radius).toEqual(ROUNDED)
     })
   })
 

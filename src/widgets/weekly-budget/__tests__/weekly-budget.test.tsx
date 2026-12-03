@@ -701,6 +701,35 @@ describe('WeeklyBudget', () => {
       expect(mockSetWeeklyLimit).not.toHaveBeenCalledWith(NaN)
     })
 
+    it('saves nothing when the limit field is left unchanged', () => {
+      render(<WeeklyBudget />)
+
+      const input = screen.getByLabelText('Лимит:')
+      fireEvent.focus(input)
+      fireEvent.blur(input)
+      fireEvent.change(input, { target: { value: '10000' } })
+      fireEvent.keyDown(input, { key: 'Enter' })
+      fireEvent.blur(input)
+
+      expect(mockSetWeeklyLimit).not.toHaveBeenCalled()
+    })
+
+    it('clears the limit error when the original value is typed back', () => {
+      render(<WeeklyBudget />)
+
+      const input = screen.getByLabelText('Лимит:')
+      fireEvent.change(input, { target: { value: '0' } })
+      fireEvent.blur(input)
+      expect(screen.getByRole('alert')).toBeInTheDocument()
+
+      fireEvent.change(input, { target: { value: '10000' } })
+      fireEvent.blur(input)
+
+      expect(mockSetWeeklyLimit).not.toHaveBeenCalled()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(input).toHaveValue('10000')
+    })
+
     it('input has correct attributes', () => {
       render(<WeeklyBudget />)
 
@@ -866,6 +895,77 @@ describe('WeeklyBudget', () => {
         effectiveWeekStart: '2026-01-20',
         amount: 9000,
       })
+    })
+
+    it('saves nothing when the shared limit field is left unchanged', () => {
+      render(<WeeklyBudget />)
+
+      const sharedLimitInput = screen.getAllByDisplayValue('8000')[0]
+      fireEvent.focus(sharedLimitInput)
+      fireEvent.blur(sharedLimitInput)
+      fireEvent.change(sharedLimitInput, { target: { value: '8000' } })
+      fireEvent.blur(sharedLimitInput)
+
+      expect(mockSetSharedWeeklyLimit).not.toHaveBeenCalled()
+    })
+
+    it('keeps the invite link when the active budget refreshes', () => {
+      mockCreateInvite.mockImplementation((_id, options) => {
+        options.onSuccess({
+          inviteUrl: 'http://localhost:3000/invite/token',
+          expiresAt: '2026-01-27T00:00:00.000Z',
+        })
+      })
+
+      const { rerender } = render(<WeeklyBudget />)
+      fireEvent.click(screen.getByRole('button', { name: /ссылка/i }))
+      expect(
+        screen.getByText('http://localhost:3000/invite/token')
+      ).toBeInTheDocument()
+
+      // An optimistic limit change gives the same budget as a new object.
+      mockSharedBudgets = [
+        {
+          ...mockSharedBudgets[0],
+          weeklyLimits: [{ effectiveWeekStart: '2026-01-20', amount: 9000 }],
+        },
+      ]
+      rerender(<WeeklyBudget />)
+
+      expect(screen.getAllByDisplayValue('9000')[0]).toBeInTheDocument()
+      expect(
+        screen.getByText('http://localhost:3000/invite/token')
+      ).toBeInTheDocument()
+    })
+
+    it('clears the invite link when another shared budget becomes active', () => {
+      mockCreateInvite.mockImplementation((_id, options) => {
+        options.onSuccess({
+          inviteUrl: 'http://localhost:3000/invite/token',
+          expiresAt: '2026-01-27T00:00:00.000Z',
+        })
+      })
+
+      const { rerender } = render(<WeeklyBudget />)
+      fireEvent.click(screen.getByRole('button', { name: /ссылка/i }))
+      expect(
+        screen.getByText('http://localhost:3000/invite/token')
+      ).toBeInTheDocument()
+
+      mockSharedBudgets = [
+        { ...mockSharedBudgets[0], isActive: false },
+        {
+          ...mockSharedBudgets[0],
+          id: 'shared-2',
+          name: 'Дача',
+          isActive: true,
+        },
+      ]
+      rerender(<WeeklyBudget />)
+
+      expect(
+        screen.queryByText('http://localhost:3000/invite/token')
+      ).not.toBeInTheDocument()
     })
 
     it('rejects a zero shared budget limit on creation with an inline error', () => {
@@ -1156,6 +1256,23 @@ describe('WeeklyBudget', () => {
 
       // 2300/10000 = 23%
       expect(screen.getByText('23%')).toBeInTheDocument()
+    })
+
+    it('shows the real percentage above 100 when the week is overspent', () => {
+      mockWeeklyLimit = 1000
+      render(<WeeklyBudget />)
+
+      // 2300/1000 = 230%, not capped at 100%
+      expect(screen.getByText('230%')).toBeInTheDocument()
+      expect(screen.queryByText('100%')).not.toBeInTheDocument()
+    })
+
+    it('shows no percentage when the effective limit is zero', () => {
+      mockWeeklyLimit = 0
+      render(<WeeklyBudget />)
+
+      // 2300 spent against a zero limit has no meaningful percentage.
+      expect(screen.queryByText(/^\d+%$/)).not.toBeInTheDocument()
     })
   })
 

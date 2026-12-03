@@ -18,8 +18,7 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: 'SpendTracker',
-  description:
-    'Track expenses, organize budgets, and monitor spending in one place.',
+  description: 'Учёт расходов, бюджеты и контроль трат в одном месте',
   icons: {
     icon: [
       { url: '/favicon.ico', sizes: 'any' },

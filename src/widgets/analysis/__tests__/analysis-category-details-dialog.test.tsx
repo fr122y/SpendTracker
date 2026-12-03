@@ -253,7 +253,7 @@ describe('AnalysisCategoryDetailsDialog', () => {
     ).toHaveTextContent('Найдено: 1 из 10 · 100 ₽ из 1 000 ₽')
   })
 
-  it('shows a base empty state separately from a filter with no matches', () => {
+  it('shows the base empty state and all rows when the only selected group disappears', () => {
     const { rerender } = render(<DialogHarness expenses={[]} />)
 
     expect(
@@ -262,14 +262,54 @@ describe('AnalysisCategoryDetailsDialog', () => {
 
     rerender(<DialogHarness expenses={[expense('tea', 'чай', 100)]} />)
     fireEvent.click(screen.getByRole('button', { name: /чай/ }))
+    // An edit renames the only «чай» expense, so its group leaves the base.
     rerender(<DialogHarness expenses={[expense('water', 'вода', 100)]} />)
 
     expect(
-      screen.getByTestId('analysis-category-details-empty-filter')
-    ).toBeInTheDocument()
+      screen.queryByTestId('analysis-category-details-empty-filter')
+    ).not.toBeInTheDocument()
     expect(
       screen.queryByTestId('analysis-category-details-empty-base')
     ).not.toBeInTheDocument()
+    expect(screen.getByTestId('category-expense-water')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /вода/ })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    )
+    expect(
+      screen.getByTestId('analysis-category-details-summary')
+    ).toHaveTextContent('Найдено: 1 из 1 · 100 ₽ из 100 ₽')
+  })
+
+  it('keeps filtering by the remaining selected group when another selected group disappears', () => {
+    const tea = expense('tea', 'чай', 100)
+    const coffee = expense('coffee', 'кофе', 200, '2026-01-16')
+    const water = expense('water', 'вода', 40, '2026-01-17')
+    const { rerender } = render(
+      <DialogHarness expenses={[tea, coffee, water]} />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /чай/ }))
+    fireEvent.click(screen.getByRole('button', { name: /кофе/ }))
+    rerender(
+      <DialogHarness
+        expenses={[tea, { ...coffee, description: 'вода' }, water]}
+      />
+    )
+
+    expect(
+      screen.getByTestId('analysis-category-details-summary')
+    ).toHaveTextContent('Найдено: 1 из 3 · 100 ₽ из 340 ₽')
+    expect(screen.getByTestId('category-expense-tea')).toBeInTheDocument()
+    expect(
+      screen.queryByTestId('category-expense-water')
+    ).not.toBeInTheDocument()
+
+    // Toggling the remaining group off shows the whole base, not a stale filter.
+    fireEvent.click(screen.getByRole('button', { name: /чай/ }))
+    expect(
+      screen.getByTestId('analysis-category-details-summary')
+    ).toHaveTextContent('Найдено: 3 из 3 · 340 ₽ из 340 ₽')
   })
 
   it('traps focus, closes on Escape, restores the trigger, and resets filters on reopen', () => {

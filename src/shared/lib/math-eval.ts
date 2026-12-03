@@ -19,10 +19,13 @@ function tokenize(expr: string): Token[] | null {
   while (i < normalized.length) {
     const char = normalized[i]
 
-    // Number (including decimals)
+    // Number (including decimals). A minus in a unary position joins the
+    // number only when a digit or `.` follows it; before `(` it stays an
+    // operator that `factor` reads as a unary minus.
     if (
       /[\d.]/.test(char) ||
       (char === '-' &&
+        /[\d.]/.test(normalized[i + 1] ?? '') &&
         (tokens.length === 0 ||
           tokens[tokens.length - 1].type === 'lparen' ||
           tokens[tokens.length - 1].type === 'operator'))
@@ -83,6 +86,10 @@ function tokenize(expr: string): Token[] | null {
 class Parser {
   private tokens: Token[]
   private pos: number = 0
+  /** Set when a `/` meets a zero divisor anywhere in the expression. */
+  dividedByZero = false
+  /** Set when the tokens do not form a complete expression. */
+  malformed = false
 
   constructor(tokens: Token[]) {
     this.tokens = tokens
@@ -99,12 +106,13 @@ class Parser {
   // Grammar:
   // expression = term (('+' | '-') term)*
   // term = factor (('*' | '/') factor)*
-  // factor = number | '(' expression ')'
+  // factor = number | '-' '(' expression ')' | '(' expression ')'
 
   parse(): number {
     const result = this.expression()
     if (this.current() !== undefined) {
       // Unexpected tokens remaining
+      this.malformed = true
       return NaN
     }
     return result
@@ -149,6 +157,7 @@ class Parser {
       if (op.value === '*') {
         result *= right
       } else {
+        if (right === 0) this.dividedByZero = true
         result /= right
       }
     }
@@ -160,7 +169,19 @@ class Parser {
     const token = this.current()
 
     if (!token) {
+      this.malformed = true
       return NaN
+    }
+
+    // Unary minus, only before a parenthesis: `-(2+3)`. A minus before a
+    // digit is already part of the number token.
+    if (
+      token.type === 'operator' &&
+      token.value === '-' &&
+      this.tokens[this.pos + 1]?.type === 'lparen'
+    ) {
+      this.consume()
+      return -this.factor()
     }
 
     if (token.type === 'number') {
@@ -172,14 +193,29 @@ class Parser {
       this.consume() // consume '('
       const result = this.expression()
       if (this.current()?.type !== 'rparen') {
+        this.malformed = true
         return NaN // unmatched parenthesis
       }
       this.consume() // consume ')'
       return result
     }
 
+    this.malformed = true
     return NaN
   }
+}
+
+function parseExpression(expr: string): Parser | null {
+  if (!expr || expr.trim() === '') {
+    return null
+  }
+
+  const tokens = tokenize(expr)
+  if (!tokens || tokens.length === 0) {
+    return null
+  }
+
+  return new Parser(tokens)
 }
 
 /**
@@ -196,15 +232,16 @@ class Parser {
  * evaluateMathExpression('abc')      // NaN
  */
 export function evaluateMathExpression(expr: string): number {
-  if (!expr || expr.trim() === '') {
-    return NaN
-  }
+  return parseExpression(expr)?.parse() ?? NaN
+}
 
-  const tokens = tokenize(expr)
-  if (!tokens || tokens.length === 0) {
-    return NaN
-  }
-
-  const parser = new Parser(tokens)
-  return parser.parse()
+/**
+ * True when the expression is complete and divides by zero somewhere:
+ * `1/0`, `0/0`, `1/(2-2)`. An incomplete expression such as `1/0+` is false.
+ */
+export function isDivisionByZeroExpression(expr: string): boolean {
+  const parser = parseExpression(expr)
+  if (!parser) return false
+  parser.parse()
+  return parser.dividedByZero && !parser.malformed
 }

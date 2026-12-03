@@ -344,8 +344,11 @@ describe('BucketEditor', () => {
     fireEvent.change(newLabelInput, { target: { value: '   ' } })
     fireEvent.blur(newLabelInput)
 
-    expect(mockUpdateBuckets).toHaveBeenCalledTimes(1)
-    expect(mockUpdateBuckets).toHaveBeenCalledWith(defaultBuckets)
+    // The saved categories did not change either, so nothing is sent.
+    expect(mockUpdateBuckets).not.toHaveBeenCalled()
+    expect(screen.getAllByLabelText('Название категории')).toHaveLength(
+      defaultBuckets.length + 1
+    )
   })
 
   it('removes an unnamed added category without saving', () => {
@@ -644,5 +647,52 @@ describe('BucketEditor', () => {
       { ...defaultBuckets[0], label: 'Подушка' },
       defaultBuckets[1],
     ])
+  })
+
+  it('saves nothing when a bucket name is left unchanged', () => {
+    render(<BucketEditor />)
+
+    const labelInput = screen.getByDisplayValue('Накопления')
+    fireEvent.focus(labelInput)
+    fireEvent.blur(labelInput)
+    fireEvent.change(labelInput, { target: { value: '  Накопления ' } })
+    fireEvent.blur(labelInput)
+
+    expect(labelInput).toHaveValue('Накопления')
+    expect(mockUpdateBuckets).not.toHaveBeenCalled()
+  })
+
+  it('saves nothing when the income is left unchanged', () => {
+    mockSalary = 100000
+    render(<BucketEditor />)
+
+    const salaryInput = screen.getByLabelText('Месячный доход')
+    fireEvent.focus(salaryInput)
+    fireEvent.blur(salaryInput)
+    fireEvent.change(salaryInput, { target: { value: '100000' } })
+    fireEvent.keyDown(salaryInput, { key: 'Enter' })
+    fireEvent.blur(salaryInput)
+
+    expect(salaryInput).toHaveValue('100000')
+    expect(mockSetSalary).not.toHaveBeenCalled()
+  })
+
+  it('clears the editor error when the saved income is typed back', () => {
+    mockSalary = 100000000
+    render(<BucketEditor />)
+
+    // A percentage whose amount exceeds the supported range is rejected.
+    const percentInput = screen.getByLabelText('Процент категории Накопления')
+    fireEvent.change(percentInput, { target: { value: '100000000' } })
+    fireEvent.blur(percentInput)
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(mockUpdateBuckets).not.toHaveBeenCalled()
+
+    const salaryInput = screen.getByLabelText('Месячный доход')
+    fireEvent.change(salaryInput, { target: { value: '100000000' } })
+    fireEvent.blur(salaryInput)
+
+    expect(mockSetSalary).not.toHaveBeenCalled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })

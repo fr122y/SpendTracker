@@ -90,9 +90,13 @@ function BudgetProgress({
     coverage.personalSpent,
     1
   )
-  const progressPercent = Math.round(
-    (coverage.personalSpent / progressMax) * 100
-  )
+  // The label shows real spending against the limit, so it can pass 100%;
+  // the bar itself stays scaled to whichever is larger. A zero limit (a week
+  // before a shared budget's first limit) has no meaningful percentage.
+  const spentPercent =
+    coverage.totalAvailable > 0
+      ? Math.round((coverage.personalSpent / coverage.totalAvailable) * 100)
+      : null
   const labelId = useId()
 
   return (
@@ -102,14 +106,16 @@ function BudgetProgress({
           <span id={labelId} className="text-sm text-zinc-400">
             {label}
           </span>
-          <span
-            className={cn(
-              'font-mono text-sm font-medium',
-              isOverBudget ? 'text-red-400' : 'text-zinc-300'
-            )}
-          >
-            {progressPercent}%
-          </span>
+          {spentPercent !== null && (
+            <span
+              className={cn(
+                'font-mono text-sm font-medium',
+                isOverBudget ? 'text-red-400' : 'text-zinc-300'
+              )}
+            >
+              {spentPercent}%
+            </span>
+          )}
         </div>
         <div
           role="progressbar"
@@ -448,23 +454,29 @@ function SharedBudgetSection({
   const [sharedLimitError, setSharedLimitError] = useState<string | null>(null)
   const [createLimitError, setCreateLimitError] = useState<string | null>(null)
 
+  const activeBudgetId = activeBudget?.id
+  const effectiveWeekStart = getWeekBoundaries(selectedDate).start
+  const currentSharedLimit = activeBudget
+    ? getEffectiveSharedWeeklyLimit(activeBudget, selectedDate)
+    : null
+
+  // A refreshed copy of the same budget (an optimistic limit change, a
+  // refetch) keeps the invite link; only another budget clears it.
   useEffect(() => {
-    if (!activeBudget) {
+    setInviteUrl('')
+  }, [activeBudgetId])
+
+  useEffect(() => {
+    if (currentSharedLimit === null) {
       setSharedLimitInput('0')
       return
     }
 
-    setSharedLimitInput(
-      formatAmountInput(
-        getEffectiveSharedWeeklyLimit(activeBudget, selectedDate)
-      )
-    )
+    setSharedLimitInput(formatAmountInput(currentSharedLimit))
     setSharedLimitError(null)
-    setInviteUrl('')
-  }, [activeBudget, selectedDate])
+  }, [activeBudgetId, currentSharedLimit, effectiveWeekStart])
 
   const activeBudgets = budgets.filter((budget) => !budget.archivedAt)
-  const effectiveWeekStart = getWeekBoundaries(selectedDate).start
   const isOwner = activeBudget?.role === 'owner'
 
   const handleCreate = () => {
@@ -511,6 +523,9 @@ function SharedBudgetSection({
     }
 
     setSharedLimitError(null)
+    // Leaving the field with the limit it already shows saves nothing.
+    if (evaluated === currentSharedLimit) return
+
     setSharedWeeklyLimit.mutate({
       sharedBudgetId: activeBudget.id,
       effectiveWeekStart,
@@ -798,6 +813,9 @@ export function WeeklyBudget() {
     }
 
     setLimitError(null)
+    // Leaving the field with the limit it already shows saves nothing.
+    if (evaluated === weeklyLimit) return
+
     setWeeklyLimitForDate(selectedDate, evaluated)
   }
 

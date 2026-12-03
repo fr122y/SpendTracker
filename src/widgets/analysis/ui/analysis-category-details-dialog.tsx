@@ -209,10 +209,14 @@ export function AnalysisCategoryDetailsDialog({
     () => groupExpenseDescriptions(baseExpenses),
     [baseExpenses]
   )
-  const selectedGroupKeys = useMemo(
-    () => new Set(selectedGroupKeyValues),
-    [selectedGroupKeyValues]
-  )
+  // A selected group vanishes when an edit renames or moves its last expense;
+  // only groups still in the base filter, so a stale key never empties the list.
+  const selectedGroupKeys = useMemo(() => {
+    const currentKeys = new Set(nameGroups.map((group) => group.key))
+    return new Set(
+      selectedGroupKeyValues.filter((groupKey) => currentKeys.has(groupKey))
+    )
+  }, [nameGroups, selectedGroupKeyValues])
   const filteredExpenses = useMemo(
     () =>
       filterExpensesByNameGroups(baseExpenses, nameGroups, selectedGroupKeys),
@@ -271,17 +275,16 @@ export function AnalysisCategoryDetailsDialog({
   }
 
   const handleToggleGroup = (groupKey: string) => {
-    setSelectedGroupKeyValues((current) => {
-      const nextKeys = new Set(current)
+    // Start from the effective selection so a toggle also drops stale keys.
+    const nextKeys = new Set(selectedGroupKeys)
 
-      if (nextKeys.has(groupKey)) {
-        nextKeys.delete(groupKey)
-      } else {
-        nextKeys.add(groupKey)
-      }
+    if (nextKeys.has(groupKey)) {
+      nextKeys.delete(groupKey)
+    } else {
+      nextKeys.add(groupKey)
+    }
 
-      return [...nextKeys]
-    })
+    setSelectedGroupKeyValues([...nextKeys])
   }
 
   return createPortal(

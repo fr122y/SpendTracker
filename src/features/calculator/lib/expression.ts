@@ -1,4 +1,5 @@
 import { evaluateMathExpression } from '@/shared/lib'
+import { isDivisionByZeroExpression } from '@/shared/lib/math-eval'
 
 import { abbreviateLabel } from './abbreviate'
 import { kopecksToPlainRubles, type SavingsValue } from './savings-values'
@@ -240,12 +241,24 @@ export function toEvaluable(tokens: Token[], amounts: Amounts): string {
     .join('')
 }
 
-/** Rounds to kopecks; returns null for an incomplete or non-finite expression. */
+/**
+ * Largest result, in kopecks, that still rounds exactly: up to 2^50 a double
+ * keeps a quarter of a kopeck and the epsilon nudge below stays under it.
+ * About 11 trillion rubles, far above any amount the app stores.
+ */
+const MAX_EXACT_KOPECKS = 2 ** 50
+
+/**
+ * Rounds to kopecks; returns null for an incomplete or non-finite expression
+ * and for a result beyond {@link MAX_EXACT_KOPECKS}: such a result would be
+ * off by kopecks and turn into an exponent on «=».
+ */
 export function evaluateExpression(expr: string): number | null {
   const value = evaluateMathExpression(expr)
   if (!Number.isFinite(value)) return null
 
   const scaled = value * 100
+  if (Math.abs(scaled) > MAX_EXACT_KOPECKS) return null
   const rounded =
     Math.sign(scaled) *
     Math.round(
@@ -263,10 +276,9 @@ export function evaluateTokens(
   return evaluateExpression(toEvaluable(tokens, amounts))
 }
 
-/** True when the expression is complete but divides by zero, e.g. `1/0`. */
+/** True when the expression is complete but divides by zero: `1/0`, `0/0`. */
 export function isDivisionByZero(tokens: Token[], amounts: Amounts): boolean {
-  const value = evaluateMathExpression(toEvaluable(tokens, amounts))
-  return value === Infinity || value === -Infinity
+  return isDivisionByZeroExpression(toEvaluable(tokens, amounts))
 }
 
 export function applyEquals(

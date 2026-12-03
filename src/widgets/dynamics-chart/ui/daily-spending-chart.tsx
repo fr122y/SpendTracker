@@ -11,6 +11,8 @@ import {
   Cell,
   ReferenceLine,
   ReferenceArea,
+  Rectangle,
+  type RectangleProps,
 } from 'recharts'
 
 import { useExpenseStore } from '@/entities/expense'
@@ -45,6 +47,57 @@ const SCOPE_OPTIONS: Array<{ value: ExpenseScope; label: string }> = [
   { value: 'personal', label: 'Личные' },
   { value: 'shared', label: 'Общие' },
 ]
+
+type StackedBarKey = 'personalAmount' | 'sharedAmount' | 'projectAmount'
+type BarRadius = [number, number, number, number]
+
+// Bottom to top, the order the bars are declared in the stack.
+const STACK_ORDER: StackedBarKey[] = [
+  'personalAmount',
+  'sharedAmount',
+  'projectAmount',
+]
+const TOP_RADIUS: BarRadius = [4, 4, 0, 0]
+const FLAT_RADIUS: BarRadius = [0, 0, 0, 0]
+
+/**
+ * Only the highest non-empty segment of a day's stack gets rounded top
+ * corners; a rounded segment under another one would show a notch.
+ */
+export function getStackedBarRadius(
+  day: Pick<DailyData, StackedBarKey>,
+  key: StackedBarKey
+): BarRadius {
+  if (!(day[key] > 0)) return FLAT_RADIUS
+  const higherKeys = STACK_ORDER.slice(STACK_ORDER.indexOf(key) + 1)
+  return higherKeys.some((higherKey) => day[higherKey] > 0)
+    ? FLAT_RADIUS
+    : TOP_RADIUS
+}
+
+function stackedBarShape(key: StackedBarKey) {
+  // Recharts passes the bar geometry, its Cell props and the day as `payload`.
+  return function StackedBarShape(props: unknown) {
+    const { payload, ...rectangleProps } = props as RectangleProps & {
+      payload?: DailyData
+    }
+    return (
+      <Rectangle
+        {...rectangleProps}
+        radius={payload ? getStackedBarRadius(payload, key) : FLAT_RADIUS}
+      />
+    )
+  }
+}
+
+const STACKED_BAR_SHAPES: Record<
+  StackedBarKey,
+  ReturnType<typeof stackedBarShape>
+> = {
+  personalAmount: stackedBarShape('personalAmount'),
+  sharedAmount: stackedBarShape('sharedAmount'),
+  projectAmount: stackedBarShape('projectAmount'),
+}
 
 interface CustomTooltipProps {
   scope: ExpenseScope
@@ -267,7 +320,7 @@ export function DailySpendingChart() {
               <Bar
                 dataKey="personalAmount"
                 stackId="daily-total"
-                radius={[4, 4, 0, 0]}
+                shape={STACKED_BAR_SHAPES.personalAmount}
                 onClick={(data) => handleBarClick(data)}
                 style={{ cursor: 'pointer' }}
               >
@@ -285,7 +338,7 @@ export function DailySpendingChart() {
               <Bar
                 dataKey="sharedAmount"
                 stackId="daily-total"
-                radius={[4, 4, 0, 0]}
+                shape={STACKED_BAR_SHAPES.sharedAmount}
                 onClick={(data) => handleBarClick(data)}
                 style={{ cursor: 'pointer' }}
               >
@@ -303,7 +356,7 @@ export function DailySpendingChart() {
               <Bar
                 dataKey="projectAmount"
                 stackId="daily-total"
-                radius={[4, 4, 0, 0]}
+                shape={STACKED_BAR_SHAPES.projectAmount}
                 onClick={(data) => handleBarClick(data)}
                 style={{ cursor: 'pointer' }}
               >
