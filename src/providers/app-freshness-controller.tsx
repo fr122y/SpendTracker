@@ -84,7 +84,11 @@ export function AppFreshnessController() {
           { refetchType: 'active' },
           { cancelRefetch: false }
         )
-        toast(REFRESHED_TOAST)
+        // A page without shown server data (sign-in, account) has nothing
+        // that was refreshed, so it gets no toast.
+        const showsData =
+          queryClient.getQueryCache().findAll({ type: 'active' }).length > 0
+        if (showsData) toast(REFRESHED_TOAST)
       }
 
       hiddenAt = null

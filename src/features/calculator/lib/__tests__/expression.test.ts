@@ -9,6 +9,7 @@ import {
   formatResultForCopy,
   formatResultForDisplay,
   insertSavings,
+  isDivisionByZero,
   moveCaret,
   pressKey,
   refreshAmounts,
@@ -122,6 +123,53 @@ describe('evaluation', () => {
     expect(evaluateExpression('5+')).toBeNull()
     expect(evaluateExpression('(5')).toBeNull()
     expect(evaluateExpression('5/0')).toBeNull()
+  })
+
+  it('evaluates a minus typed before a parenthesis or a savings value', () => {
+    expect(
+      evaluateTokens(type(['-', '(', '2', '+', '3', ')']).tokens, null)
+    ).toBe(-5)
+    const negated = insertSavings(type(['-']), cushion)
+    expect(text(negated.tokens)).toBe('-[bucket:a]')
+    const positive = evaluateTokens(
+      insertSavings(EMPTY_STATE, cushion).tokens,
+      amounts
+    )
+    expect(positive).not.toBeNull()
+    expect(evaluateTokens(negated.tokens, amounts)).toBe(-(positive as number))
+  })
+
+  it('returns null for a result beyond the exact kopeck range', () => {
+    expect(evaluateExpression('10000000000000.01')).toBe(10000000000000.01)
+    expect(evaluateExpression('-10000000000000.01')).toBe(-10000000000000.01)
+    expect(evaluateExpression('20000000000000')).toBeNull()
+    expect(evaluateExpression('90000000000000')).toBeNull()
+    expect(evaluateExpression('99999999999999*99999999')).toBeNull()
+    expect(evaluateExpression('-99999999999999*99999999')).toBeNull()
+  })
+
+  it('does not turn an out-of-range result into an exponent on «=»', () => {
+    const state = type([...'9999999*99999999999999999'])
+    expect(applyEquals(state, null)).toBe(state)
+  })
+})
+
+describe('isDivisionByZero', () => {
+  it('names a complete division by zero, including zero by zero', () => {
+    expect(isDivisionByZero(type(['1', '/', '0']).tokens, null)).toBe(true)
+    expect(isDivisionByZero(type(['0', '/', '0']).tokens, null)).toBe(true)
+    expect(
+      isDivisionByZero(type(['(', '0', '/', '0', ')', '+', '1']).tokens, null)
+    ).toBe(true)
+  })
+
+  it('is false for an incomplete expression or one without a zero divisor', () => {
+    expect(isDivisionByZero(type(['0', '/', '0', '+']).tokens, null)).toBe(
+      false
+    )
+    expect(isDivisionByZero(type(['0', '/', '5']).tokens, null)).toBe(false)
+    expect(isDivisionByZero(type(['0', '*', '0']).tokens, null)).toBe(false)
+    expect(isDivisionByZero([], null)).toBe(false)
   })
 
   it('uses the current amount of a savings value', () => {

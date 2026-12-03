@@ -262,6 +262,11 @@ export function BucketEditor() {
     localBucketsRef.current = nextBuckets
     setLocalBuckets(nextBuckets)
     if (didRestoreLabel) return
+    // Leaving a name unchanged saves nothing; unnamed drafts are not saved.
+    const savedBuckets = nextBuckets.filter(
+      (bucket) => !draftIdsRef.current.has(bucket.id)
+    )
+    if (areBucketsEqual(savedBuckets, buckets)) return
     persistBuckets(nextBuckets)
   }
 
@@ -327,6 +332,11 @@ export function BucketEditor() {
     if (isSettingsError) return
 
     if (evaluated !== null) {
+      // MathInput commits on every blur: an unchanged income saves nothing.
+      if (evaluated === salary) {
+        setSalaryInputValue(formatAmountInput(evaluated))
+        return
+      }
       try {
         const nextIncomeKopecks = rublesToKopecks(evaluated)
         assertAllocationRepresentable(

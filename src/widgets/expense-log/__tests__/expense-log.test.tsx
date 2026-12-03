@@ -146,26 +146,11 @@ jest.mock('@/shared/lib', () => ({
     .formatMoneyNumber,
   formatAmountInput: jest.requireActual('@/shared/lib/money-amount')
     .formatAmountInput,
-  getDailyOperations: jest.fn((expenses: Expense[], date: Date) => {
-    const year = date.getFullYear()
-    const month = String(date.getMonth() + 1).padStart(2, '0')
-    const day = String(date.getDate()).padStart(2, '0')
-    const dateStr = `${year}-${month}-${day}`
-    return expenses.filter((expense) => expense.date === dateStr)
-  }),
-  getDailyExpenseTotal: jest.fn((expenses: Expense[], date: Date) => {
-    const year = date.getFullYear()
-    const month = String(date.getMonth() + 1).padStart(2, '0')
-    const day = String(date.getDate()).padStart(2, '0')
-    const dateStr = `${year}-${month}-${day}`
-    return expenses
-      .filter(
-        (expense) =>
-          expense.date === dateStr &&
-          (expense.operationType ?? 'expense') === 'expense'
-      )
-      .reduce((sum, expense) => sum + expense.amount, 0)
-  }),
+  // The real selectors, so the day and scope rules under test are the app's.
+  getDailyOperations: jest.requireActual('@/shared/lib/finance-selectors')
+    .getDailyOperations,
+  getDailyExpenseTotal: jest.requireActual('@/shared/lib/finance-selectors')
+    .getDailyExpenseTotal,
   cn: jest.fn((...args: unknown[]) => {
     return args
       .flat()
@@ -178,10 +163,23 @@ jest.mock('@/shared/lib', () => ({
 jest.mock('@/shared/ui', () => ({
   ...jest.requireActual('@/shared/ui'),
   EmptyState: jest.fn(
-    ({ title, description }: { title: string; description?: string }) => (
+    ({
+      title,
+      description,
+      action,
+    }: {
+      title: string
+      description?: string
+      action?: { label: string; onClick: () => void }
+    }) => (
       <div data-testid="empty-state">
         <p>{title}</p>
         {description && <p>{description}</p>}
+        {action && (
+          <button type="button" onClick={action.onClick}>
+            {action.label}
+          </button>
+        )}
       </div>
     )
   ),
@@ -457,7 +455,46 @@ describe('ExpenseLog', () => {
         within(operationFilter).getByRole('button', { name: 'Проекты' })
       )
 
-      expect(screen.getByText('Нет операций за этот день')).toBeInTheDocument()
+      expect(screen.queryByTestId('expense-list')).not.toBeInTheDocument()
+      expect(
+        screen.getByText('Нет операций по выбранному фильтру')
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByText('Нет операций за этот день')
+      ).not.toBeInTheDocument()
+    })
+
+    it('resets both filters from the filtered empty state', () => {
+      mockExpenses = [
+        {
+          id: 'personal-1',
+          description: 'Coffee',
+          amount: 250,
+          date: '2026-01-23',
+          category: 'Кафе',
+          emoji: '☕',
+        },
+      ]
+
+      render(<ExpenseLog />)
+
+      const budgetFilter = screen.getByLabelText('Фильтр бюджета')
+      const operationFilter = screen.getByLabelText('Фильтр операций')
+      fireEvent.click(
+        within(budgetFilter).getByRole('button', { name: 'Общие' })
+      )
+      fireEvent.click(
+        within(operationFilter).getByRole('button', { name: 'Карманы' })
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Сбросить фильтр' }))
+
+      expect(screen.getByTestId('expense-count')).toHaveTextContent('1')
+      expect(
+        within(budgetFilter).getByRole('button', { name: 'Все' })
+      ).toHaveAttribute('aria-pressed', 'true')
+      expect(
+        within(operationFilter).getByRole('button', { name: 'Все' })
+      ).toHaveAttribute('aria-pressed', 'true')
     })
 
     it('exposes both filters as named groups of pressed buttons', () => {
@@ -545,6 +582,44 @@ describe('ExpenseLog', () => {
 
       expect(screen.getByText(/250 ₽/)).toBeInTheDocument()
     })
+
+    it('counts only the budget chosen in the scope filter', () => {
+      mockExpenses = [
+        {
+          id: 'personal-1',
+          description: 'Coffee',
+          amount: 250,
+          date: '2026-01-23',
+          category: 'Кафе',
+          emoji: '☕',
+        },
+        {
+          id: 'shared-1',
+          description: 'Dinner',
+          amount: 1200,
+          date: '2026-01-23',
+          category: 'Продукты',
+          emoji: '🧺',
+          sharedBudgetId: 'shared-budget-1',
+        },
+      ]
+
+      render(<ExpenseLog />)
+
+      const total = screen.getByTestId('expense-log-total')
+      const budgetFilter = screen.getByLabelText('Фильтр бюджета')
+      expect(total).toHaveTextContent(/1 450 ₽/)
+
+      fireEvent.click(
+        within(budgetFilter).getByRole('button', { name: 'Личные' })
+      )
+      expect(total).toHaveTextContent(/^250 ₽$/)
+
+      fireEvent.click(
+        within(budgetFilter).getByRole('button', { name: 'Общие' })
+      )
+      expect(total).toHaveTextContent(/1 200 ₽/)
+    })
   })
 
   describe('empty state', () => {
@@ -553,6 +628,9 @@ describe('ExpenseLog', () => {
       render(<ExpenseLog />)
 
       expect(screen.getByText('Нет операций за этот день')).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'Сбросить фильтр' })
+      ).not.toBeInTheDocument()
     })
 
     it('does not render ExpenseList when no expenses', () => {

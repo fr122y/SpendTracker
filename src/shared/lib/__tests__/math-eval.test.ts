@@ -1,4 +1,8 @@
-import { evaluateMathExpression } from '../math-eval'
+import {
+  evaluateMathExpression,
+  isDivisionByZeroExpression,
+} from '../math-eval'
+import { AMOUNT_NEGATIVE_ERROR, parseAmountInput } from '../money-amount'
 
 describe('evaluateMathExpression', () => {
   describe('basic operations', () => {
@@ -121,4 +125,50 @@ describe('evaluateMathExpression', () => {
       }
     )
   })
+})
+
+describe('unary minus before a parenthesis', () => {
+  it.each([
+    ['-(5)', -5],
+    ['-(2+3)', -5],
+    ['10*-(2+3)', -50],
+    ['(-(4))', -4],
+    ['2--(3)', 5],
+  ])('evaluates %j to %d', (expr, expected) => {
+    expect(evaluateMathExpression(expr)).toBe(expected)
+  })
+
+  it.each(['-', '-()', '-+5', '--5', '--(5)', '(-)'])(
+    'keeps %j invalid',
+    (expr) => {
+      expect(evaluateMathExpression(expr)).toBeNaN()
+    }
+  )
+
+  it('still refuses a negative amount written with a parenthesis', () => {
+    expect(parseAmountInput('-(5)')).toMatchObject({
+      ok: false,
+      reason: 'range',
+    })
+    expect(parseAmountInput('-(5)', { allowZero: true })).toMatchObject({
+      ok: false,
+      error: AMOUNT_NEGATIVE_ERROR,
+    })
+  })
+})
+
+describe('isDivisionByZeroExpression', () => {
+  it.each(['1/0', '0/0', '-1/0', '1/(2-2)', '(0/0)+1', '5+0/0*2'])(
+    'is true for the complete expression %j',
+    (expr) => {
+      expect(isDivisionByZeroExpression(expr)).toBe(true)
+    }
+  )
+
+  it.each(['', '5', '0/5', '1/0+', '(1/0', '0/0)', '1/0abc', '0*0'])(
+    'is false for %j',
+    (expr) => {
+      expect(isDivisionByZeroExpression(expr)).toBe(false)
+    }
+  )
 })

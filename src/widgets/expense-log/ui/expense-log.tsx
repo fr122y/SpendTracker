@@ -117,7 +117,15 @@ export function ExpenseLog() {
     return true
   })
 
-  const dailyTotal = getDailyExpenseTotal(expenses, selectedDate)
+  // The total follows the budget scope; the operation-type chips only narrow
+  // the list, because the total counts expenses whatever their kind.
+  const dailyTotal = getDailyExpenseTotal(expenses, selectedDate, scopeFilter)
+  const isHiddenByFilter =
+    dailyOperations.length > 0 && filteredOperations.length === 0
+  const resetFilters = () => {
+    setScopeFilter('all')
+    setOperationFilter('all')
+  }
 
   const formattedDate = formatDateRussian(selectedDate)
 
@@ -210,6 +218,13 @@ export function ExpenseLog() {
             pocketNames={pocketNames}
             arePocketNamesLoading={arePocketsLoading}
             archivedPocketIds={archivedPocketIds}
+          />
+        ) : isHiddenByFilter ? (
+          <EmptyState
+            icon={Wallet}
+            title="Нет операций по выбранному фильтру"
+            description="За этот день есть операции, но фильтр их скрывает"
+            action={{ label: 'Сбросить фильтр', onClick: resetFilters }}
           />
         ) : (
           <EmptyState

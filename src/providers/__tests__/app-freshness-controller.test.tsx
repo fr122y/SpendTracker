@@ -1,5 +1,9 @@
 import { wrap } from '@reatom/core'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from '@tanstack/react-query'
 import { act, render } from '@testing-library/react'
 import { toast } from 'sonner'
 
@@ -29,7 +33,21 @@ function setOnlineState(value: boolean) {
   })
 }
 
-function renderController(queryClient = new QueryClient()) {
+/** A screen that shows server data: one query with a mounted observer. */
+function ShownData() {
+  useQuery({
+    queryKey: ['shown-data'],
+    queryFn: () => 'fresh',
+    initialData: 'cached',
+    staleTime: Infinity,
+  })
+  return null
+}
+
+function renderController(
+  queryClient = new QueryClient(),
+  { showsData = true }: { showsData?: boolean } = {}
+) {
   const invalidateQueries = jest
     .spyOn(queryClient, 'invalidateQueries')
     .mockResolvedValue()
@@ -37,6 +55,7 @@ function renderController(queryClient = new QueryClient()) {
   const view = render(
     <QueryClientProvider client={queryClient}>
       <AppFreshnessController />
+      {showsData && <ShownData />}
     </QueryClientProvider>
   )
 
@@ -121,6 +140,26 @@ describe('AppFreshnessController', () => {
 
     expect(invalidateQueries).toHaveBeenCalledWith(...REFRESH_ALL)
     expect(toast).toHaveBeenCalledWith('Данные обновлены')
+  })
+
+  it('shows no toast after a long pause on a page that shows no data', () => {
+    const queryClient = new QueryClient()
+    // Cached data without a mounted observer is not shown on this page.
+    queryClient.setQueryData(['left-behind'], 'cached')
+    const { invalidateQueries } = renderController(queryClient, {
+      showsData: false,
+    })
+
+    setVisibilityState('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    act(() => {
+      jest.advanceTimersByTime(5 * 60 * 1000)
+    })
+    setVisibilityState('visible')
+    document.dispatchEvent(new Event('visibilitychange'))
+
+    expect(invalidateQueries).toHaveBeenCalledWith(...REFRESH_ALL)
+    expect(toast).not.toHaveBeenCalled()
   })
 
   it('syncs the selected date and refreshes active queries at midnight', () => {
