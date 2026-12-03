@@ -275,8 +275,33 @@ describe('resizeColumnPair', () => {
     }
   })
 
+  it('keeps widths in hundredths so repeated pixel drags do not drift', () => {
+    const pixel = 100 / 1187
+    let next: LayoutConfig = {
+      columns: [
+        { id: 'col-1', width: 33, widgets: [] },
+        { id: 'col-2', width: 33, widgets: [] },
+        { id: 'col-3', width: 34, widgets: [] },
+      ],
+    }
+
+    for (let step = 0; step < 2000; step += 1) {
+      const columnId = step % 2 === 0 ? 'col-1' : 'col-2'
+      const delta = (step % 3 === 0 ? -1 : 1) * pixel * ((step % 7) + 1)
+      next = resizeColumnPair(next, columnId, delta)
+    }
+
+    for (const width of widths(next)) {
+      expect(width).toBe(Number(width.toFixed(2)))
+      expect(width).toBeGreaterThanOrEqual(MIN_COLUMN_WIDTH)
+    }
+    expect(Number(total(next).toFixed(2))).toBe(100)
+    expect(Math.abs(total(next) - 100)).toBeLessThan(1e-9)
+  })
+
   it('returns the same layout when nothing changes', () => {
     expect(resizeColumnPair(layout, 'col-2', 0)).toBe(layout)
+    expect(resizeColumnPair(layout, 'col-2', 0.004)).toBe(layout)
     expect(resizeColumnPair(layout, 'col-3', 10)).toBe(layout)
     expect(resizeColumnPair(layout, 'missing', 10)).toBe(layout)
   })

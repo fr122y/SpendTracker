@@ -21,11 +21,20 @@ export const DEFAULT_LAYOUT = SHARED_DEFAULT_LAYOUT
 export const MIN_COLUMN_WIDTH = 15
 
 /**
+ * Rounds a width in percent to hundredths, so pixel-sized drags cannot pile
+ * up floating-point error in the saved widths.
+ */
+function toHundredths(value: number): number {
+  return Math.round(value * 100) / 100
+}
+
+/**
  * Moves the divider to the right of `columnId` by `deltaPercent`: the column
  * and its right neighbour change by the same amount in opposite directions,
- * so the total width stays the same. Neither of the two goes below
- * `MIN_COLUMN_WIDTH`; a saved column already below it is left as it is and
- * can only grow. Returns the same object when nothing changes.
+ * so the total width stays the same. The step and both new widths are kept in
+ * hundredths of a percent. Neither of the two goes below `MIN_COLUMN_WIDTH`;
+ * a saved column already below it is left as it is and can only grow.
+ * Returns the same object when nothing changes.
  */
 export function resizeColumnPair(
   layout: LayoutConfig,
@@ -39,13 +48,15 @@ export function resizeColumnPair(
 
   const lowest = Math.min(0, MIN_COLUMN_WIDTH - left.width)
   const highest = Math.max(0, right.width - MIN_COLUMN_WIDTH)
-  const delta = Math.min(highest, Math.max(lowest, deltaPercent))
+  const delta = Math.min(highest, Math.max(lowest, toHundredths(deltaPercent)))
   if (delta === 0) return layout
 
   const columns = layout.columns.map((column, columnIndex) => {
-    if (columnIndex === index) return { ...column, width: left.width + delta }
+    if (columnIndex === index) {
+      return { ...column, width: toHundredths(left.width + delta) }
+    }
     if (columnIndex === index + 1) {
-      return { ...column, width: right.width - delta }
+      return { ...column, width: toHundredths(right.width - delta) }
     }
     return column
   })
