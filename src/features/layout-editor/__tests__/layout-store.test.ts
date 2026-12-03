@@ -6,8 +6,13 @@ import { createElement, type ReactNode } from 'react'
 import {
   useLayoutStore,
   resetLayoutStore,
+  resizeColumnPair,
+  moveWidgetToColumn,
   DEFAULT_LAYOUT,
+  MIN_COLUMN_WIDTH,
 } from '../model/queries'
+
+import type { LayoutConfig } from '@/shared/types'
 
 let layoutConfig = DEFAULT_LAYOUT
 
@@ -90,45 +95,78 @@ describe('useLayoutStore', () => {
     })
   })
 
-  it('should resize column', async () => {
+  it('moves the divider between a column and its right neighbour', async () => {
     const { result } = renderHook(() => useLayoutStore(), {
       wrapper: createWrapper(),
     })
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
 
     act(() => {
-      result.current.resizeColumn('col-1', 50)
+      result.current.resizeColumn('col-1', 10)
     })
 
     await waitFor(() => {
-      expect(result.current.layoutConfig.columns[0].width).toBe(50)
+      expect(
+        result.current.layoutConfig.columns.map((column) => column.width)
+      ).toEqual([43, 23, 34])
     })
   })
 
-  it('should not allow negative column width', async () => {
+  it('stops shrinking a column at the minimum width', async () => {
     const { result } = renderHook(() => useLayoutStore(), {
       wrapper: createWrapper(),
     })
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
 
     act(() => {
-      result.current.resizeColumn('col-1', -10)
+      result.current.resizeColumn('col-1', -50)
     })
 
     await waitFor(() => {
-      expect(result.current.layoutConfig.columns[0].width).toBe(0)
+      expect(
+        result.current.layoutConfig.columns.map((column) => column.width)
+      ).toEqual([MIN_COLUMN_WIDTH, 51, 34])
     })
   })
 
-  it('should not allow column width exceeding 100', async () => {
+  it('stops growing a column when its neighbour reaches the minimum width', async () => {
     const { result } = renderHook(() => useLayoutStore(), {
       wrapper: createWrapper(),
     })
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
 
     act(() => {
-      result.current.resizeColumn('col-1', 150)
+      result.current.resizeColumn('col-2', 150)
     })
 
     await waitFor(() => {
-      expect(result.current.layoutConfig.columns[0].width).toBe(100)
+      expect(
+        result.current.layoutConfig.columns.map((column) => column.width)
+      ).toEqual([33, 52, MIN_COLUMN_WIDTH])
+    })
+  })
+
+  it('drops a widget from another column at the highlighted index', async () => {
+    const { result } = renderHook(() => useLayoutStore(), {
+      wrapper: createWrapper(),
+    })
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+    act(() => {
+      result.current.moveWidget('CALENDAR', 'col-1', 'col-2', 1)
+    })
+
+    await waitFor(() => {
+      expect(result.current.layoutConfig.columns[0].widgets).toEqual([
+        'EXPENSE_LOG',
+        'CATEGORIES',
+      ])
+      expect(result.current.layoutConfig.columns[1].widgets).toEqual([
+        'ANALYSIS',
+        'CALENDAR',
+        'DYNAMICS',
+        'PROJECTS',
+      ])
     })
   })
 
@@ -209,5 +247,107 @@ describe('useLayoutStore', () => {
     await waitFor(() => {
       expect(result.current.layoutConfig).toEqual(DEFAULT_LAYOUT)
     })
+  })
+})
+
+describe('resizeColumnPair', () => {
+  const layout: LayoutConfig = {
+    columns: [
+      { id: 'col-1', width: 40, widgets: ['CALENDAR'] },
+      { id: 'col-2', width: 35, widgets: ['ANALYSIS'] },
+      { id: 'col-3', width: 25, widgets: ['SAVINGS'] },
+    ],
+  }
+
+  const widths = (config: LayoutConfig) =>
+    config.columns.map((column) => column.width)
+  const total = (config: LayoutConfig) =>
+    widths(config).reduce((sum, width) => sum + width, 0)
+
+  it('keeps the total width for any drag distance', () => {
+    for (const delta of [-500, -30, -7.5, 0.25, 12, 80, 500]) {
+      const next = resizeColumnPair(layout, 'col-2', delta)
+      expect(total(next)).toBeCloseTo(100, 10)
+      expect(next.columns[0].width).toBe(40)
+      for (const width of widths(next)) {
+        expect(width).toBeGreaterThanOrEqual(MIN_COLUMN_WIDTH)
+      }
+    }
+  })
+
+  it('keeps widths in hundredths so repeated pixel drags do not drift', () => {
+    const pixel = 100 / 1187
+    let next: LayoutConfig = {
+      columns: [
+        { id: 'col-1', width: 33, widgets: [] },
+        { id: 'col-2', width: 33, widgets: [] },
+        { id: 'col-3', width: 34, widgets: [] },
+      ],
+    }
+
+    for (let step = 0; step < 2000; step += 1) {
+      const columnId = step % 2 === 0 ? 'col-1' : 'col-2'
+      const delta = (step % 3 === 0 ? -1 : 1) * pixel * ((step % 7) + 1)
+      next = resizeColumnPair(next, columnId, delta)
+    }
+
+    for (const width of widths(next)) {
+      expect(width).toBe(Number(width.toFixed(2)))
+      expect(width).toBeGreaterThanOrEqual(MIN_COLUMN_WIDTH)
+    }
+    expect(Number(total(next).toFixed(2))).toBe(100)
+    expect(Math.abs(total(next) - 100)).toBeLessThan(1e-9)
+  })
+
+  it('returns the same layout when nothing changes', () => {
+    expect(resizeColumnPair(layout, 'col-2', 0)).toBe(layout)
+    expect(resizeColumnPair(layout, 'col-2', 0.004)).toBe(layout)
+    expect(resizeColumnPair(layout, 'col-3', 10)).toBe(layout)
+    expect(resizeColumnPair(layout, 'missing', 10)).toBe(layout)
+  })
+
+  it('does not narrow a saved column that is already under the minimum', () => {
+    const legacy: LayoutConfig = {
+      columns: [
+        { id: 'col-1', width: 10, widgets: [] },
+        { id: 'col-2', width: 90, widgets: [] },
+      ],
+    }
+
+    expect(resizeColumnPair(legacy, 'col-1', -5)).toBe(legacy)
+    expect(widths(resizeColumnPair(legacy, 'col-1', 20))).toEqual([30, 70])
+  })
+})
+
+describe('moveWidgetToColumn', () => {
+  const layout: LayoutConfig = {
+    columns: [
+      { id: 'col-1', width: 50, widgets: ['CALENDAR', 'EXPENSE_LOG'] },
+      { id: 'col-2', width: 50, widgets: ['ANALYSIS', 'DYNAMICS'] },
+    ],
+    hidden: ['SAVINGS'],
+  }
+
+  it('inserts the widget before the highlighted widget', () => {
+    const next = moveWidgetToColumn(layout, 'EXPENSE_LOG', 'col-1', 'col-2', 0)
+
+    expect(next.columns[0].widgets).toEqual(['CALENDAR'])
+    expect(next.columns[1].widgets).toEqual([
+      'EXPENSE_LOG',
+      'ANALYSIS',
+      'DYNAMICS',
+    ])
+    expect(next.hidden).toEqual(['SAVINGS'])
+  })
+
+  it('appends the widget at the end drop zone or without an index', () => {
+    expect(
+      moveWidgetToColumn(layout, 'CALENDAR', 'col-1', 'col-2', 2).columns[1]
+        .widgets
+    ).toEqual(['ANALYSIS', 'DYNAMICS', 'CALENDAR'])
+    expect(
+      moveWidgetToColumn(layout, 'CALENDAR', 'col-1', 'col-2').columns[1]
+        .widgets
+    ).toEqual(['ANALYSIS', 'DYNAMICS', 'CALENDAR'])
   })
 })

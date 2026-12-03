@@ -62,14 +62,6 @@ export function DashboardGrid() {
   const mobile = viewport !== null && isMobile(viewport)
   const tabletOrSmaller = viewport !== null && isTabletOrSmaller(viewport)
 
-  const handleColumnResize = (columnId: string, deltaPercent: number) => {
-    const column = layoutConfig.columns.find((c) => c.id === columnId)
-    if (column) {
-      const newWidth = column.width + deltaPercent
-      resizeColumn(columnId, newWidth)
-    }
-  }
-
   const [draggedWidget, setDraggedWidget] = useState<{
     widgetId: WidgetId
     fromColumnId: string
@@ -124,8 +116,8 @@ export function DashboardGrid() {
         moveWidgetInColumn(fromColumnId, fromIndex, toIndex)
       }
     } else {
-      // Different column - move
-      moveWidget(widgetId, fromColumnId, toColumnId)
+      // Different column - insert at the highlighted place
+      moveWidget(widgetId, fromColumnId, toColumnId, toIndex)
     }
 
     setDraggedWidget(null)
@@ -358,7 +350,7 @@ export function DashboardGrid() {
               <div className="mx-2">
                 <ColumnResizer
                   columnId={column.id}
-                  onResize={handleColumnResize}
+                  onResize={resizeColumn}
                   isEditMode={isEditMode}
                 />
               </div>
