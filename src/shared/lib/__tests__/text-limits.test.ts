@@ -1,7 +1,11 @@
 import {
+  assertProjectNameLength,
+  assertSharedBudgetNameLength,
   getTextLimitMessage,
   isCategoryNameTooLong,
   isExpenseDescriptionTooLong,
+  isProjectNameTooLong,
+  isSharedBudgetNameTooLong,
 } from '../text-limits'
 
 describe('text limits', () => {
@@ -29,6 +33,19 @@ describe('text limits', () => {
     expect(getTextLimitMessage(legacy, 40, 'long', legacy)).toBeUndefined()
     expect(getTextLimitMessage(legacy.slice(1), 40, 'long', legacy)).toBe(
       'long'
+    )
+  })
+
+  it('allows 80-character project and shared budget names and rejects 81', () => {
+    expect(isProjectNameTooLong(` ${'п'.repeat(80)} `)).toBe(false)
+    expect(isProjectNameTooLong('п'.repeat(81))).toBe(true)
+    expect(isSharedBudgetNameTooLong('о'.repeat(80))).toBe(false)
+    expect(isSharedBudgetNameTooLong('о'.repeat(81))).toBe(true)
+    expect(() => assertProjectNameLength('п'.repeat(81))).toThrow(
+      'Название проекта не длиннее 80 символов'
+    )
+    expect(() => assertSharedBudgetNameLength('о'.repeat(81))).toThrow(
+      'Название общего бюджета не длиннее 80 символов'
     )
   })
 })

@@ -151,6 +151,30 @@ describe('CreateProjectForm', () => {
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
   })
 
+  it('limits the project name to 80 characters', () => {
+    render(<CreateProjectForm />)
+
+    const nameInput = screen.getByPlaceholderText(/название проекта/i)
+    expect(nameInput).toHaveAttribute('maxLength', '80')
+
+    fireEvent.change(nameInput, { target: { value: 'п'.repeat(80) } })
+    expect(screen.getByText('Достигнут лимит: 80 символов')).toBeInTheDocument()
+  })
+
+  it('blocks submit for a name over 80 characters', () => {
+    render(<CreateProjectForm />)
+
+    submitProject('п'.repeat(81), '50000')
+
+    expect(
+      screen.getByText('Название проекта не длиннее 80 символов')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /создать проект/i })
+    ).toBeDisabled()
+    expect(mockAddProject).not.toHaveBeenCalled()
+  })
+
   it('disables submit button when form is empty', () => {
     render(<CreateProjectForm />)
 

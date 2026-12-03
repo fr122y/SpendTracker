@@ -36,21 +36,46 @@ export async function getCategories(): Promise<Category[]> {
     .where(eq(categories.userId, userId))
 }
 
+const DUPLICATE_CATEGORY_ERROR = 'Category with this name already exists'
+
+/** Category names are unique per user regardless of case. */
+function isNameTaken(
+  owned: { id: string; name: string }[],
+  name: string,
+  exceptId?: string
+): boolean {
+  const normalizedName = name.toLowerCase()
+  return owned.some(
+    (item) => item.id !== exceptId && item.name.toLowerCase() === normalizedName
+  )
+}
+
+/**
+ * Adds a category with the same rules as a rename: trimmed non-empty name
+ * within the limit, one-character emoji, no case-insensitive duplicate.
+ */
 export async function addCategory(
   data: Omit<Category, 'id'>
 ): Promise<Category> {
   const userId = await getUserId()
-  assertCategoryNameLength(data.name)
-  const id = crypto.randomUUID()
-
-  await db.insert(categories).values({
-    id,
-    userId,
+  const { name, emoji } = normalizeCategoryUpdate({
     name: data.name,
     emoji: data.emoji,
-  })
+  }) as Required<Pick<CategoryUpdate, 'name' | 'emoji'>>
+  assertCategoryNameLength(name)
 
-  return { id, ...data }
+  const owned = await db
+    .select({ id: categories.id, name: categories.name })
+    .from(categories)
+    .where(eq(categories.userId, userId))
+  if (isNameTaken(owned, name)) {
+    throw new Error(DUPLICATE_CATEGORY_ERROR)
+  }
+
+  const id = crypto.randomUUID()
+  await db.insert(categories).values({ id, userId, name, emoji })
+
+  return { id, name, emoji, color: null }
 }
 
 function personalExpensesInCategory(userId: string, categoryName: string) {
@@ -168,14 +193,8 @@ export async function updateCategory(
     }
 
     // The same case-insensitive rule as adding a category.
-    const normalizedName = next.name.toLowerCase()
-    if (
-      owned.some(
-        (item) =>
-          item.id !== categoryId && item.name.toLowerCase() === normalizedName
-      )
-    ) {
-      throw new Error('Category with this name already exists')
+    if (isNameTaken(owned, next.name, categoryId)) {
+      throw new Error(DUPLICATE_CATEGORY_ERROR)
     }
 
     await tx

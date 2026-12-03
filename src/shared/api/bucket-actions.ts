@@ -4,6 +4,7 @@ import { and, eq } from 'drizzle-orm'
 
 import { auth } from '@/shared/auth'
 import { allocationBuckets, db, userSettings } from '@/shared/db'
+import { BUCKET_LABEL_MAX_LENGTH } from '@/shared/lib/text-limits'
 
 import {
   percentageFromAmountKopecks,
@@ -46,8 +47,15 @@ function validateBuckets(buckets: AllocationBucket[]): void {
     }
     if (bucket.id) ids.add(bucket.id)
 
-    if (typeof bucket.label !== 'string' || bucket.label.length > 100) {
+    if (
+      typeof bucket.label !== 'string' ||
+      bucket.label.length > BUCKET_LABEL_MAX_LENGTH
+    ) {
       throw new Error('Invalid bucket label')
+    }
+    // The editor keeps an unnamed row local, so a saved bucket has a name.
+    if (!bucket.label.trim()) {
+      throw new Error('Bucket label is required')
     }
 
     if (

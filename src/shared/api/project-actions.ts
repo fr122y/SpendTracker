@@ -8,6 +8,7 @@ import {
   isValidMoneyAmount,
   normalizeMoneyAmount,
 } from '@/shared/lib/money-amount'
+import { assertProjectNameLength } from '@/shared/lib/text-limits'
 
 import { isUnsavedRecordId } from './unsaved-record'
 
@@ -51,7 +52,15 @@ export async function addProject(
   input: Omit<Project, 'id' | 'color' | 'createdAt'>
 ): Promise<Project> {
   const userId = await getUserId()
-  const data = { ...input, budget: normalizeMoneyAmount(input.budget) }
+  const data = {
+    ...input,
+    name: input.name.trim(),
+    budget: normalizeMoneyAmount(input.budget),
+  }
+  if (!data.name) {
+    throw new Error('Project name is required')
+  }
+  assertProjectNameLength(data.name)
   if (!isValidMoneyAmount(data.budget)) {
     throw new Error('Project budget must be a positive finite number')
   }
@@ -82,6 +91,16 @@ export async function deleteProject(id: string): Promise<void> {
   if (isUnsavedRecordId(id)) return
 
   await db.transaction(async (tx) => {
+    // The update lock waits for any transaction that holds the share lock of
+    // assertProjectOwned while linking a new expense, and blocks new ones, so
+    // no expense can be linked to the project after its expenses are deleted.
+    const [project] = await tx
+      .select({ id: projects.id })
+      .from(projects)
+      .where(and(eq(projects.id, id), eq(projects.userId, userId)))
+      .for('update')
+    if (!project) return
+
     await tx
       .delete(expenses)
       .where(and(eq(expenses.projectId, id), eq(expenses.userId, userId)))

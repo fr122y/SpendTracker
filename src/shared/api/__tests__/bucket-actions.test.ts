@@ -179,23 +179,33 @@ describe('bucket-actions', () => {
     ])
   })
 
-  it('allows an empty label while a new bucket is being edited', async () => {
-    await updateBuckets([
-      {
-        id: 'bucket-draft',
-        label: '',
-        percentage: 0,
-      },
-    ])
+  it.each(['', '   '])(
+    'rejects the empty label %p before replacing stored data',
+    async (label) => {
+      await expect(
+        updateBuckets([
+          { id: 'bucket-1', label: 'Накопления', percentage: 10 },
+          { id: 'bucket-draft', label, percentage: 0 },
+        ])
+      ).rejects.toThrow('Bucket label is required')
 
-    expect(dbModule.__mocks.insertValues).toHaveBeenCalledWith([
-      {
-        id: 'bucket-draft',
-        userId: 'user-1',
-        label: '',
-        percentage: 0,
-      },
+      expect(dbModule.__mocks.deleteWhere).not.toHaveBeenCalled()
+      expect(dbModule.__mocks.insertValues).not.toHaveBeenCalled()
+    }
+  )
+
+  it('accepts a 100-character label and rejects 101', async () => {
+    await updateBuckets([
+      { id: 'bucket-1', label: 'н'.repeat(100), percentage: 10 },
     ])
+    expect(dbModule.__mocks.insertValues).toHaveBeenCalledTimes(1)
+
+    await expect(
+      updateBuckets([
+        { id: 'bucket-1', label: 'н'.repeat(101), percentage: 10 },
+      ])
+    ).rejects.toThrow('Invalid bucket label')
+    expect(dbModule.__mocks.insertValues).toHaveBeenCalledTimes(1)
   })
 
   it('allows an over-budget allocation to be saved', async () => {
