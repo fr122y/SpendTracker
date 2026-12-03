@@ -53,10 +53,6 @@ jest.mock('@/features/auth/ui/register-form', () => ({
   ),
 }))
 
-jest.mock('@/features/auth/ui/sign-in-button', () => ({
-  SignInButton: () => <button type="button">google-button</button>,
-}))
-
 import { AuthTabs } from '@/features/auth/ui/auth-tabs'
 
 describe('AuthTabs', () => {
@@ -99,12 +95,12 @@ describe('AuthTabs', () => {
     render(<AuthTabs />)
 
     expect(
-      screen.queryByRole('button', { name: 'google-button' })
+      screen.queryByRole('button', { name: /google/i })
     ).not.toBeInTheDocument()
     expect(screen.queryByText('или')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Регистрация' }))
     expect(
-      screen.queryByRole('button', { name: 'google-button' })
+      screen.queryByRole('button', { name: /google/i })
     ).not.toBeInTheDocument()
     expect(screen.queryByText('или')).not.toBeInTheDocument()
   })
