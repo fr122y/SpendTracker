@@ -168,7 +168,7 @@ describe('AccountPage', () => {
       id: 'user-1',
       name: 'Ilya',
       email: 'ilya@example.com',
-      provider: 'Google',
+      provider: 'Неизвестно',
       hasPassword: false,
     })
 

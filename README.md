@@ -4,28 +4,28 @@ Personal finance web app for expense tracking, weekly and shared budgets, monthl
 
 ## Tech Stack
 
-| Layer        | Technology                                                |
-| ------------ | --------------------------------------------------------- |
-| Framework    | Next.js 16 (App Router) + React 19                        |
-| Language     | TypeScript 5.7                                            |
-| Styling      | Tailwind CSS v4 (CSS-first, zero-config)                  |
-| Client State | Reatom (ephemeral UI state: session, edit mode)           |
-| Server State | TanStack Query v5 with optimistic mutations               |
-| Backend      | Server Actions (`src/shared/api`)                         |
-| Database     | PostgreSQL + Drizzle ORM (migrations in `drizzle/`)       |
-| Auth         | NextAuth v5 (Google OAuth + credentials), Drizzle adapter |
-| Email        | Resend (account emails, delivery webhook, outbox cron)    |
-| Charts       | Recharts                                                  |
-| Validation   | Zod                                                       |
-| Specs        | OpenSpec (`openspec/`)                                    |
-| Testing      | Jest + React Testing Library + Playwright                 |
-| Linting      | ESLint 9 + Prettier                                       |
-| Hosting      | Vercel (daily cron in `vercel.json`)                      |
+| Layer        | Technology                                             |
+| ------------ | ------------------------------------------------------ |
+| Framework    | Next.js 16 (App Router) + React 19                     |
+| Language     | TypeScript 5.7                                         |
+| Styling      | Tailwind CSS v4 (CSS-first, zero-config)               |
+| Client State | Reatom (ephemeral UI state: session, edit mode)        |
+| Server State | TanStack Query v5 with optimistic mutations            |
+| Backend      | Server Actions (`src/shared/api`)                      |
+| Database     | PostgreSQL + Drizzle ORM (migrations in `drizzle/`)    |
+| Auth         | NextAuth v5 (email and password, JWT sessions)         |
+| Email        | Resend (account emails, delivery webhook, outbox cron) |
+| Charts       | Recharts                                               |
+| Validation   | Zod                                                    |
+| Specs        | OpenSpec (`openspec/`)                                 |
+| Testing      | Jest + React Testing Library + Playwright              |
+| Linting      | ESLint 9 + Prettier                                    |
+| Hosting      | Vercel (daily cron in `vercel.json`)                   |
 
 ## Features
 
 - **Expense Tracking** — add, edit, delete expenses with amount, category, date, and emoji
-- **Accounts** — Google OAuth or email/password sign-in, email verification, password reset, account page
+- **Accounts** — email/password sign-in, email verification, password reset, account page
 - **Keyword Categorization** — category suggestions from saved keyword mappings, with manual override
 - **Math Input** — type `500+50` and it evaluates to `550`
 - **Budget Monitoring** — weekly spending limit with progress bar, over-budget detection, and per-week limit history
@@ -137,8 +137,6 @@ Create `.env.local` in the project root (server side only, never `NEXT_PUBLIC_`)
 | `DATABASE_URL`           | PostgreSQL connection used by the app and `npm run db:migrate`               |
 | `DIRECT_URL`             | Optional direct (non-pooler) connection preferred by drizzle-kit             |
 | `AUTH_SECRET`            | NextAuth session secret (read by NextAuth by convention)                     |
-| `AUTH_GOOGLE_ID`         | Google OAuth client id (read by NextAuth by convention)                      |
-| `AUTH_GOOGLE_SECRET`     | Google OAuth client secret (read by NextAuth by convention)                  |
 | `APP_ORIGIN`             | Public app origin for invite, password reset, and verification links         |
 | `RESEND_API_KEY`         | Resend API key; when missing in development, emails are previewed in console |
 | `ACCOUNT_EMAIL_FROM`     | Sender address for account emails                                            |
