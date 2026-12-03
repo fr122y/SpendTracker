@@ -55,6 +55,17 @@ function getSharedBudgetOptions(budgets: SharedBudget[]) {
   })
 }
 
+/** What a submission held, to put back into the form if the save is rejected. */
+interface SubmittedDraft {
+  description: string
+  amount: string
+  suggestedCategoryId: string | null
+  suggestedCategoryLabel: string
+  showCategorySelect: boolean
+  selectedCategoryId: string
+  hasManualCategoryOverride: boolean
+}
+
 function isProjectScenario(scenario: OperationScenario): boolean {
   return (
     scenario === 'project_expense' ||
@@ -128,12 +139,8 @@ export function ExpenseForm() {
     [loadedSharedBudgets]
   )
   const { data: pockets } = usePockets()
-  const {
-    categorize,
-    saveMappingAndGetResult,
-    mappingsLoaded,
-    isSavingMapping,
-  } = useCategorize()
+  const { categorize, saveMappingAndGetResult, mappingsLoaded } =
+    useCategorize()
 
   const activePockets = useMemo(
     () => (pockets ?? []).filter((pocket) => !pocket.archivedAt),
@@ -177,11 +184,9 @@ export function ExpenseForm() {
     categorize: categorizeShared,
     saveMappingAndGetResult: saveSharedMappingAndGetResult,
     mappingsLoaded: sharedMappingsLoaded,
-    isSavingMapping: isSavingSharedMapping,
   } = useSharedCategorize(
     isSharedExpense ? selectedSharedBudget?.id : undefined
   )
-  const isSavingAnyMapping = isSavingMapping || isSavingSharedMapping
 
   useEffect(() => {
     if (selectedSharedBudgetId) {
@@ -243,12 +248,47 @@ export function ExpenseForm() {
     parsedAmountInput.ok &&
     parsedAmountValue > projectCashOnHand
 
+  // Puts a rejected submission back into the form, unless the user has
+  // already started the next entry.
+  const restoreRejectedDraft = (draft: SubmittedDraft) => {
+    let hasNewInput = false
+    const readInput = (current: string) => {
+      if (current.trim()) hasNewInput = true
+      return current
+    }
+    setDescription(readInput)
+    setAmount(readInput)
+    if (hasNewInput) return
+
+    setDescription(draft.description)
+    setAmount(draft.amount)
+    setSuggestedCategoryId(draft.suggestedCategoryId)
+    setSuggestedCategoryLabel(draft.suggestedCategoryLabel)
+    setShowCategorySelect(draft.showCategorySelect)
+    setSelectedCategoryId(draft.selectedCategoryId)
+    setHasManualCategoryOverride(draft.hasManualCategoryOverride)
+  }
+
   // The form clears at once for the next entry, but keeps what was submitted
-  // until the save succeeds: an expired session brings it back after sign-in.
-  const submitExpense = (expense: Expense) => {
+  // until the save succeeds: a rejected save comes back into the form, and an
+  // expired session brings it back after sign-in. A rule for a manually chosen
+  // category is learned only from a saved expense.
+  const submitExpense = (
+    expense: Expense,
+    draft: SubmittedDraft,
+    saveRule?: () => Promise<void>
+  ) => {
     const release = holdSubmittedDraft(DRAFT_KEY)
     void Promise.resolve(addExpense(expense)).then((saved) => {
-      if (saved !== false) release()
+      if (saved === false) {
+        restoreRejectedDraft(draft)
+        return
+      }
+      release()
+      // The rule mutation shows its own rollback toast.
+      void Promise.resolve()
+        .then(saveRule)
+        .catch(() => undefined)
     })
   }
 
@@ -328,6 +368,19 @@ export function ExpenseForm() {
     setShowCategorySelect(true)
   }
 
+  const submittedDraft = (
+    category: Partial<SubmittedDraft>
+  ): SubmittedDraft => ({
+    description,
+    amount,
+    suggestedCategoryId,
+    suggestedCategoryLabel,
+    showCategorySelect,
+    selectedCategoryId,
+    hasManualCategoryOverride,
+    ...category,
+  })
+
   const submit = async () => {
     const normalizedDescription = description.trim()
     if (!normalizedDescription || !parsedAmountInput.ok) return
@@ -340,16 +393,19 @@ export function ExpenseForm() {
     setIsSubmitting(true)
 
     if (isMovement) {
-      submitExpense({
-        id: crypto.randomUUID(),
-        description: normalizedDescription,
-        amount: parsedAmount,
-        date: formatDate(selectedDate),
-        category: PROJECT_MONEY_CATEGORY,
-        emoji: PROJECT_MONEY_EMOJI,
-        projectId: selectedProject?.id,
-        operationType,
-      })
+      submitExpense(
+        {
+          id: crypto.randomUUID(),
+          description: normalizedDescription,
+          amount: parsedAmount,
+          date: formatDate(selectedDate),
+          category: PROJECT_MONEY_CATEGORY,
+          emoji: PROJECT_MONEY_EMOJI,
+          projectId: selectedProject?.id,
+          operationType,
+        },
+        submittedDraft({})
+      )
 
       resetForm()
       setIsSubmitting(false)
@@ -358,6 +414,7 @@ export function ExpenseForm() {
 
     if (isSharedExpense) {
       let resolvedSuggestedCategoryId = suggestedCategoryId
+      let resolvedSuggestedCategoryLabel = suggestedCategoryLabel
       let resolvedShowCategorySelect = showCategorySelect
 
       if (
@@ -368,10 +425,9 @@ export function ExpenseForm() {
         const result = categorizeShared(normalizedDescription)
         if (result.found) {
           resolvedSuggestedCategoryId = result.categoryId
+          resolvedSuggestedCategoryLabel = `${result.categoryEmoji} ${result.categoryName}`
           setSuggestedCategoryId(result.categoryId)
-          setSuggestedCategoryLabel(
-            `${result.categoryEmoji} ${result.categoryName}`
-          )
+          setSuggestedCategoryLabel(resolvedSuggestedCategoryLabel)
           setSelectedCategoryId(result.categoryId)
           setShowCategorySelect(false)
         } else {
@@ -402,29 +458,36 @@ export function ExpenseForm() {
         return
       }
 
-      if (resolvedShowCategorySelect || !resolvedSuggestedCategoryId) {
-        try {
-          await saveSharedMappingAndGetResult(
-            normalizedDescription,
-            sharedCategory.id
-          )
-        } catch {
-          // Rollback toast is handled inside shared keyword mapping mutation.
-        }
-      }
+      const isManualSharedCategory =
+        resolvedShowCategorySelect || !resolvedSuggestedCategoryId
 
-      submitExpense({
-        id: crypto.randomUUID(),
-        description: normalizedDescription,
-        amount: parsedAmount,
-        date: formatDate(selectedDate),
-        category: sharedCategory.name,
-        emoji: sharedCategory.emoji,
-        sharedBudgetId: selectedSharedBudget.id,
-        sharedBudgetCategoryId: sharedCategory.id,
-        sharedBudgetName: selectedSharedBudget.name,
-        operationType,
-      })
+      submitExpense(
+        {
+          id: crypto.randomUUID(),
+          description: normalizedDescription,
+          amount: parsedAmount,
+          date: formatDate(selectedDate),
+          category: sharedCategory.name,
+          emoji: sharedCategory.emoji,
+          sharedBudgetId: selectedSharedBudget.id,
+          sharedBudgetCategoryId: sharedCategory.id,
+          sharedBudgetName: selectedSharedBudget.name,
+          operationType,
+        },
+        submittedDraft({
+          suggestedCategoryId: resolvedSuggestedCategoryId,
+          suggestedCategoryLabel: resolvedSuggestedCategoryLabel,
+          showCategorySelect: resolvedShowCategorySelect,
+          selectedCategoryId: sharedCategory.id,
+        }),
+        isManualSharedCategory
+          ? () =>
+              saveSharedMappingAndGetResult(
+                normalizedDescription,
+                sharedCategory.id
+              )
+          : undefined
+      )
 
       resetForm()
       setIsSubmitting(false)
@@ -432,16 +495,16 @@ export function ExpenseForm() {
     }
 
     let resolvedSuggestedCategoryId = suggestedCategoryId
+    let resolvedSuggestedCategoryLabel = suggestedCategoryLabel
     let resolvedShowCategorySelect = showCategorySelect
 
     if (!resolvedSuggestedCategoryId && mappingsLoaded) {
       const result = categorize(normalizedDescription)
       if (result.found) {
         resolvedSuggestedCategoryId = result.categoryId
+        resolvedSuggestedCategoryLabel = `${result.categoryEmoji} ${result.categoryName}`
         setSuggestedCategoryId(result.categoryId)
-        setSuggestedCategoryLabel(
-          `${result.categoryEmoji} ${result.categoryName}`
-        )
+        setSuggestedCategoryLabel(resolvedSuggestedCategoryLabel)
         setSelectedCategoryId(result.categoryId)
         setShowCategorySelect(false)
       } else {
@@ -468,28 +531,31 @@ export function ExpenseForm() {
       return
     }
 
-    if (shouldUseManualCategory) {
-      try {
-        await saveMappingAndGetResult(normalizedDescription, category.id)
-      } catch {
-        // Rollback toast is handled inside keyword mapping mutation.
-      }
-    }
-
-    submitExpense({
-      id: crypto.randomUUID(),
-      description: normalizedDescription,
-      amount: parsedAmount,
-      date: formatDate(selectedDate),
-      category: category.name,
-      emoji: category.emoji,
-      projectId:
-        scenario === 'project_expense' ? selectedProject?.id : undefined,
-      ...(isPocketPurchase && selectedPocket
-        ? { pocketId: selectedPocket.id }
-        : {}),
-      operationType,
-    })
+    submitExpense(
+      {
+        id: crypto.randomUUID(),
+        description: normalizedDescription,
+        amount: parsedAmount,
+        date: formatDate(selectedDate),
+        category: category.name,
+        emoji: category.emoji,
+        projectId:
+          scenario === 'project_expense' ? selectedProject?.id : undefined,
+        ...(isPocketPurchase && selectedPocket
+          ? { pocketId: selectedPocket.id }
+          : {}),
+        operationType,
+      },
+      submittedDraft({
+        suggestedCategoryId: resolvedSuggestedCategoryId,
+        suggestedCategoryLabel: resolvedSuggestedCategoryLabel,
+        showCategorySelect: shouldUseManualCategory,
+        selectedCategoryId: category.id,
+      }),
+      shouldUseManualCategory
+        ? () => saveMappingAndGetResult(normalizedDescription, category.id)
+        : undefined
+    )
 
     resetForm()
     setIsSubmitting(false)
@@ -578,7 +644,7 @@ export function ExpenseForm() {
               setSelectedSharedBudgetId(selectedSharedBudget?.id ?? '')
             }
           }}
-          disabled={isSubmitting || isSavingAnyMapping}
+          disabled={isSubmitting}
         />
         {!hasProjects && (
           <p className="mt-1 text-xs text-zinc-400">
@@ -597,7 +663,7 @@ export function ExpenseForm() {
             resetCategorySelection()
           }}
           placeholder="Выберите общий бюджет"
-          disabled={isSubmitting || isSavingAnyMapping}
+          disabled={isSubmitting}
         />
       )}
       {needsProject && (
@@ -607,7 +673,7 @@ export function ExpenseForm() {
           value={selectedProject?.id ?? ''}
           onChange={(e) => setSelectedProjectId(e.target.value)}
           placeholder="Выберите проект"
-          disabled={isSubmitting || isSavingAnyMapping}
+          disabled={isSubmitting}
         />
       )}
       {isPocketPurchase && (
@@ -620,7 +686,7 @@ export function ExpenseForm() {
           value={selectedPocket?.id ?? ''}
           onChange={(e) => setSelectedPocketId(e.target.value)}
           placeholder="Выберите карман"
-          disabled={isSubmitting || isSavingAnyMapping}
+          disabled={isSubmitting}
         />
       )}
       <Input
@@ -638,14 +704,14 @@ export function ExpenseForm() {
           EXPENSE_DESCRIPTION_MAX_LENGTH,
           EXPENSE_DESCRIPTION_TOO_LONG_MESSAGE
         )}
-        disabled={isSubmitting || isSavingAnyMapping}
+        disabled={isSubmitting}
       />
       <MathInput
         placeholder="Сумма, напр. 500+50"
         aria-label="Сумма расхода"
         value={amount}
         onValueChange={(value) => setAmount(value)}
-        disabled={isSubmitting || isSavingAnyMapping}
+        disabled={isSubmitting}
         className="text-base sm:text-sm"
       />
       {returnExceedsCash && projectCashOnHand !== null && (
@@ -661,7 +727,7 @@ export function ExpenseForm() {
             type="button"
             onClick={() => setShowCategorySelect(true)}
             className="ml-3 text-blue-400 underline underline-offset-2"
-            disabled={isSubmitting || isSavingAnyMapping}
+            disabled={isSubmitting}
           >
             Изменить
           </button>
@@ -677,7 +743,7 @@ export function ExpenseForm() {
             setHasManualCategoryOverride(true)
           }}
           placeholder="Выберите категорию"
-          disabled={isSubmitting || isSavingAnyMapping}
+          disabled={isSubmitting}
         />
       )}
       {showCategorySelect && !isMovement && !isSharedExpense && (
@@ -690,15 +756,13 @@ export function ExpenseForm() {
             setHasManualCategoryOverride(true)
           }}
           placeholder="Выберите категорию"
-          disabled={isSubmitting || isSavingAnyMapping}
+          disabled={isSubmitting}
         />
       )}
       <Button
         type="submit"
-        disabled={
-          !isFormValid || isSubmitting || isSavingAnyMapping || queuedSubmit
-        }
-        isLoading={isSubmitting || isSavingAnyMapping || queuedSubmit}
+        disabled={!isFormValid || isSubmitting || queuedSubmit}
+        isLoading={isSubmitting || queuedSubmit}
         className="w-full sm:w-auto"
       >
         Добавить
