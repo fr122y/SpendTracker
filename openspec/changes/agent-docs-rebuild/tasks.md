@@ -12,9 +12,9 @@
 
 ## 2. Второй Pull Request: удаление остатков
 
-- [ ] 2.1 Удалить `src/**/README.md`, `docs/engineering/slice-readme.md`, `.claude/agents`, `.claude/prompts`, `claude/`, `scripts/generate.py`, `scripts/validate_task_tracker.py` и сервер puppeteer из `.mcp.json`.
-- [ ] 2.2 Исправить `e2e/README.md` и ссылку в `scripts/ci/wait-for-check.mjs:4` на `ci-wait.md`.
-- [ ] 2.3 Выполнить `npm run validate` и `npm run spec:check`.
+- [x] 2.1 Удалить `src/**/README.md`, `docs/engineering/slice-readme.md`, `.claude/agents`, `.claude/prompts`, `claude/`, `scripts/generate.py`, `scripts/validate_task_tracker.py` и сервер puppeteer из `.mcp.json`.
+- [x] 2.2 Исправить `e2e/README.md` и ссылку в `scripts/ci/wait-for-check.mjs:4` на `ci-wait.md`.
+- [x] 2.3 Выполнить `npm run validate` и `npm run spec:check`.
 
 ## 3. Правки владельца
 

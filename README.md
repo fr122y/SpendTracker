@@ -110,7 +110,7 @@ PostgreSQL is the source of truth. Entities read and write it through Server Act
 | `useLayoutStore`         | Database           | Dashboard layout         |
 | `useSessionStore`        | Reatom (ephemeral) | Selected date, view date |
 
-Pockets and shared budgets expose query/mutation hooks directly (`usePockets`, `useSharedBudgets`, …); see the slice READMEs.
+Pockets and shared budgets expose query/mutation hooks directly (`usePockets`, `useSharedBudgets`, …); see [State and data](docs/engineering/state-and-data.md).
 
 ## Getting Started
 
@@ -154,7 +154,7 @@ See the [account email production checklist](docs/context/ACCOUNT_EMAIL_PRODUCTI
 npm run db:migrate   # Apply pending SQL migrations from drizzle/
 ```
 
-Schema lives in `src/shared/db/schema.ts`; see [`src/shared/db/README.md`](src/shared/db/README.md). Production migrations run through the manual `DB Migration` GitHub Actions workflow.
+Schema lives in `src/shared/db/schema.ts`; see [Database](docs/engineering/database.md). Production migrations run through the manual `DB Migration` GitHub Actions workflow.
 
 ### Development
 
@@ -215,5 +215,4 @@ Dark "Terminal" aesthetic with a monospace accent font:
 - **Components:** PascalCase names, kebab-case files
 - **No Context API:** Reatom only for global state
 - **Drag & Drop:** HTML5 API only (no external libraries)
-- **Documentation:** Every FSD slice has a README.md
 - **Pre-commit:** Husky + lint-staged (ESLint + Prettier); commit messages are checked by commitlint ([format](docs/engineering/change-request.md))
