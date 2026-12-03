@@ -117,4 +117,57 @@ describe('ConfirmDialog', () => {
     expect(screen.getByRole('button', { name: 'Отмена' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Удалить' })).toBeDisabled()
   })
+
+  it('keeps Tab and Shift+Tab inside the dialog', () => {
+    render(
+      <>
+        <button type="button">Удалить проект</button>
+        <ConfirmDialog {...defaultProps} />
+      </>
+    )
+    const cancel = screen.getByRole('button', { name: 'Отмена' })
+    const confirm = screen.getByRole('button', { name: 'Удалить' })
+
+    confirm.focus()
+    fireEvent.keyDown(document, { key: 'Tab' })
+    expect(cancel).toHaveFocus()
+
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
+    expect(confirm).toHaveFocus()
+
+    screen.getByRole('button', { name: 'Удалить проект' }).focus()
+    fireEvent.keyDown(document, { key: 'Tab' })
+    expect(cancel).toHaveFocus()
+  })
+
+  it('returns focus to the button that opened it when it closes', () => {
+    function Harness({ isOpen }: { isOpen: boolean }) {
+      return (
+        <>
+          <button type="button">Удалить проект</button>
+          <ConfirmDialog {...defaultProps} isOpen={isOpen} />
+        </>
+      )
+    }
+    const { rerender } = render(<Harness isOpen={false} />)
+    const opener = screen.getByRole('button', { name: 'Удалить проект' })
+    opener.focus()
+
+    rerender(<Harness isOpen />)
+    screen.getByRole('button', { name: 'Удалить' }).focus()
+    rerender(<Harness isOpen={false} />)
+
+    expect(opener).toHaveFocus()
+  })
+
+  it('keeps focus in the dialog while both actions are disabled', () => {
+    const { rerender } = render(<ConfirmDialog {...defaultProps} />)
+    screen.getByRole('button', { name: 'Удалить' }).focus()
+
+    rerender(<ConfirmDialog {...defaultProps} isConfirming />)
+    expect(screen.getByRole('alertdialog')).toHaveFocus()
+
+    fireEvent.keyDown(document, { key: 'Tab' })
+    expect(screen.getByRole('alertdialog')).toHaveFocus()
+  })
 })

@@ -144,6 +144,7 @@ export function ExpenseLog() {
       </div>
 
       <div
+        role="group"
         className="flex flex-wrap gap-2 calculator-clearance"
         aria-label="Фильтр бюджета"
       >
@@ -157,6 +158,7 @@ export function ExpenseLog() {
           <Button
             key={value}
             type="button"
+            aria-pressed={scopeFilter === value}
             variant={scopeFilter === value ? 'primary' : 'ghost'}
             onClick={() => setScopeFilter(value)}
             className="px-3 py-1 text-xs wide:min-h-9"
@@ -167,6 +169,7 @@ export function ExpenseLog() {
       </div>
 
       <div
+        role="group"
         className="flex flex-wrap gap-2 calculator-clearance"
         aria-label="Фильтр операций"
       >
@@ -182,6 +185,7 @@ export function ExpenseLog() {
           <Button
             key={value}
             type="button"
+            aria-pressed={operationFilter === value}
             variant={operationFilter === value ? 'primary' : 'ghost'}
             onClick={() => setOperationFilter(value)}
             className="px-3 py-1 text-xs wide:min-h-9"

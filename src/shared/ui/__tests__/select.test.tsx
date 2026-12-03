@@ -38,6 +38,25 @@ describe('Select', () => {
     expect(screen.getByText('Поле обязательно')).toBeInTheDocument()
   })
 
+  it('announces the error and links it to the field', () => {
+    render(
+      <Select label="Категория" options={options} error="Поле обязательно" />
+    )
+
+    const select = screen.getByRole('combobox', { name: 'Категория' })
+    expect(select).toHaveAttribute('aria-invalid', 'true')
+    expect(select).toHaveAccessibleDescription('Поле обязательно')
+    expect(screen.getByRole('alert')).toHaveTextContent('Поле обязательно')
+  })
+
+  it('is not marked invalid without an error', () => {
+    render(<Select options={options} />)
+
+    const select = screen.getByRole('combobox')
+    expect(select).not.toHaveAttribute('aria-invalid')
+    expect(select).not.toHaveAttribute('aria-describedby')
+  })
+
   it('handles value change', () => {
     const onChange = jest.fn()
 

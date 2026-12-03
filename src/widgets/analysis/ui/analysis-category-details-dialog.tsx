@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom'
 import { ExpenseEditDialog } from '@/features/edit-expense'
 import { formatMoney } from '@/shared/lib'
 import { useBackDismiss } from '@/shared/lib/hooks/use-back-dismiss'
+import { useFocusTrap } from '@/shared/lib/hooks/use-focus-trap'
 
 import {
   filterExpensesByNameGroups,
@@ -24,9 +25,6 @@ const SCOPE_LABELS: Record<ExpenseScope, string> = {
   personal: 'Личные',
   shared: 'Общие',
 }
-
-const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), summary, [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 interface AnalysisCategoryDetailsDialogProps {
   category: CategoryStat
@@ -237,55 +235,30 @@ export function AnalysisCategoryDetailsDialog({
   const handleClose = useCallback(() => onClose(), [onClose])
   // Browser Back closes the dialog instead of leaving the page.
   useBackDismiss(true, handleClose)
+  // The expense editor on top owns Tab while it is open; on close focus
+  // returns to the trigger. Called before the effect that focuses Close.
+  useFocusTrap(dialogRef, {
+    paused: editingExpenseId !== null,
+    returnFocusRef: triggerRef,
+  })
 
   useEffect(() => {
-    const triggerElement = triggerRef.current
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     closeButtonRef.current?.focus()
 
     return () => {
       document.body.style.overflow = previousOverflow
-      triggerElement?.focus()
     }
-  }, [triggerRef])
+  }, [])
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      // The expense editor on top owns Escape and Tab while it is open.
+      // The expense editor on top owns Escape while it is open.
       if (isEditorOpenRef.current) return
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        handleClose()
-        return
-      }
-
-      if (event.key !== 'Tab') return
-
-      const focusableElements =
-        dialogRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
-      const firstElement = focusableElements?.[0]
-      const lastElement = focusableElements?.[focusableElements.length - 1]
-
-      if (!firstElement || !lastElement) {
-        event.preventDefault()
-        dialogRef.current?.focus()
-        return
-      }
-
-      if (!dialogRef.current?.contains(document.activeElement)) {
-        event.preventDefault()
-        firstElement.focus()
-        return
-      }
-
-      if (event.shiftKey && document.activeElement === firstElement) {
-        event.preventDefault()
-        lastElement.focus()
-      } else if (!event.shiftKey && document.activeElement === lastElement) {
-        event.preventDefault()
-        firstElement.focus()
-      }
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      handleClose()
     }
 
     document.addEventListener('keydown', handleKeyDown)

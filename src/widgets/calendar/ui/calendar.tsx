@@ -148,8 +148,27 @@ function getCalendarDays(
   return days
 }
 
+const MONTH_NAMES_GENITIVE = [
+  'января',
+  'февраля',
+  'марта',
+  'апреля',
+  'мая',
+  'июня',
+  'июля',
+  'августа',
+  'сентября',
+  'октября',
+  'ноября',
+  'декабря',
+]
+
 function getDayLabel(day: CalendarDay): string | undefined {
-  if (!day.isCurrentMonth) return undefined
+  // A day of the neighbouring month shows the same number as a day of the
+  // shown month, so its name carries the month.
+  if (!day.isCurrentMonth) {
+    return `${day.day} ${MONTH_NAMES_GENITIVE[day.date.getMonth()]}`
+  }
   if (day.isSalaryDay && day.isAdvanceDay) {
     return `${day.day}, Зарплата и аванс`
   }
@@ -311,7 +330,7 @@ export function Calendar() {
         <button
           onClick={() => setIsMonthPickerOpen(true)}
           className="text-base font-medium text-zinc-100 sm:text-lg hover:text-zinc-300 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-2 py-1 min-h-11 wide:min-h-0"
-          aria-label="Выбрать месяц"
+          aria-label={`Выбрать месяц, ${monthName} ${year}`}
         >
           {monthName} {year}
         </button>
@@ -348,11 +367,16 @@ export function Calendar() {
       )}
 
       {!isExpensesError && (
-        <div className="flex flex-wrap gap-2" aria-label="Фильтр календаря">
+        <div
+          role="group"
+          className="flex flex-wrap gap-2"
+          aria-label="Фильтр календаря"
+        >
           {SCOPE_OPTIONS.map((option) => (
             <Button
               key={option.value}
               type="button"
+              aria-pressed={scope === option.value}
               variant={scope === option.value ? 'primary' : 'ghost'}
               onClick={() => setScope(option.value)}
               className="px-3 py-1 text-xs wide:min-h-9"
@@ -390,6 +414,8 @@ export function Calendar() {
               requestWidgetReveal('EXPENSE_LOG')
             }}
             aria-label={getDayLabel(day)}
+            aria-pressed={day.isSelected}
+            aria-current={day.isToday ? 'date' : undefined}
             className={cn(
               'relative flex min-h-[48px] items-center justify-center rounded text-sm transition-colors sm:h-14 sm:text-base',
               /* ⚡ Auto-fix: Added background highlight for salary/advance days (Principle: Contrast) */

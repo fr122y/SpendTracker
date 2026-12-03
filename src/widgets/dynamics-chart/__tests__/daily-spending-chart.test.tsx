@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 
 import { DailySpendingChart } from '../ui/daily-spending-chart'
 
@@ -460,6 +460,27 @@ describe('DailySpendingChart', () => {
       expect(
         screen.queryByTestId('dynamics-header-project')
       ).not.toBeInTheDocument()
+    })
+
+    it('exposes the scope filter as a named group of pressed buttons', () => {
+      render(<DailySpendingChart />)
+
+      const filter = screen.getByRole('group', { name: 'Фильтр динамики' })
+      expect(
+        within(filter).getByRole('button', { name: 'Все' })
+      ).toHaveAttribute('aria-pressed', 'true')
+      expect(
+        within(filter).getByRole('button', { name: 'Общие' })
+      ).toHaveAttribute('aria-pressed', 'false')
+
+      fireEvent.click(within(filter).getByRole('button', { name: 'Общие' }))
+
+      expect(
+        within(filter).getByRole('button', { name: 'Общие' })
+      ).toHaveAttribute('aria-pressed', 'true')
+      expect(
+        within(filter).getByRole('button', { name: 'Все' })
+      ).toHaveAttribute('aria-pressed', 'false')
     })
   })
 

@@ -23,6 +23,32 @@ describe('Input', () => {
     expect(screen.getByText('Required field')).toBeInTheDocument()
   })
 
+  it('links the error message to the field', () => {
+    render(<Input label="Email" error="Required field" />)
+    const input = screen.getByRole('textbox', { name: 'Email' })
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input).toHaveAccessibleDescription('Required field')
+    expect(screen.getByRole('alert')).toHaveTextContent('Required field')
+  })
+
+  it('keeps a caller description next to the error', () => {
+    render(
+      <>
+        <span id="hint">Hint text</span>
+        <Input aria-describedby="hint" error="Required field" />
+      </>
+    )
+    const input = screen.getByRole('textbox')
+    expect(input).toHaveAccessibleDescription('Hint text Required field')
+  })
+
+  it('is not marked invalid without an error', () => {
+    render(<Input aria-describedby="hint" />)
+    const input = screen.getByRole('textbox')
+    expect(input).not.toHaveAttribute('aria-invalid')
+    expect(input).toHaveAttribute('aria-describedby', 'hint')
+  })
+
   it('renders label when provided', () => {
     render(<Input label="Email" />)
     expect(screen.getByText('Email')).toBeInTheDocument()

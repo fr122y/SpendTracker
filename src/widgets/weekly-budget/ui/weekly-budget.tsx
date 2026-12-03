@@ -93,12 +93,15 @@ function BudgetProgress({
   const progressPercent = Math.round(
     (coverage.personalSpent / progressMax) * 100
   )
+  const labelId = useId()
 
   return (
     <div className="space-y-2">
       <div>
         <div className="mb-1.5 flex items-center justify-between">
-          <span className="text-sm text-zinc-400">{label}</span>
+          <span id={labelId} className="text-sm text-zinc-400">
+            {label}
+          </span>
           <span
             className={cn(
               'font-mono text-sm font-medium',
@@ -110,9 +113,11 @@ function BudgetProgress({
         </div>
         <div
           role="progressbar"
+          aria-labelledby={labelId}
           aria-valuenow={coverage.personalSpent}
           aria-valuemin={0}
           aria-valuemax={progressMax}
+          aria-valuetext={`${formatCurrency(coverage.personalSpent)} из ${formatCurrency(coverage.totalAvailable)}`}
           className="flex h-2.5 w-full overflow-hidden rounded-full bg-zinc-800 shadow-inner shadow-black/30"
         >
           <div

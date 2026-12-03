@@ -519,4 +519,91 @@ describe('Calendar', () => {
       expect(mockSetAdvanceDay).toHaveBeenCalledWith(28)
     })
   })
+
+  describe('state for assistive technology', () => {
+    const dayButton = (text: string) =>
+      screen.getByText(text, { selector: 'button' })
+
+    it('marks only the selected day as pressed', () => {
+      render(<Calendar />)
+
+      expect(dayButton('22')).toHaveAttribute('aria-pressed', 'true')
+      expect(dayButton('21')).toHaveAttribute('aria-pressed', 'false')
+      expect(
+        screen
+          .getAllByRole('button', { pressed: true })
+          .filter((button) => button.textContent === '22')
+      ).toHaveLength(1)
+    })
+
+    it('marks today with aria-current="date"', () => {
+      const today = new Date()
+      mockSelectedDate = new Date(
+        today.getFullYear(),
+        today.getMonth(),
+        today.getDate()
+      )
+
+      const { container } = render(<Calendar />)
+
+      const current = container.querySelectorAll('[aria-current="date"]')
+      expect(current).toHaveLength(1)
+      expect(current[0]).toHaveTextContent(String(today.getDate()))
+    })
+
+    it('marks no day as current when today is not in the shown grid', () => {
+      mockSelectedDate = new Date(2020, 0, 15)
+
+      const { container } = render(<Calendar />)
+
+      expect(container.querySelectorAll('[aria-current]')).toHaveLength(0)
+    })
+
+    it('names days of the neighbouring months with their month', () => {
+      // January 2026 starts on a Thursday: the grid opens with 29-31 December
+      // and closes with 1-8 February.
+      render(<Calendar />)
+
+      expect(
+        screen.getByRole('button', { name: '29 декабря' })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: '31 декабря' })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: '1 февраля' })
+      ).toBeInTheDocument()
+      // The day of the shown month keeps its plain number as its name.
+      expect(screen.getByRole('button', { name: '1' })).toBeInTheDocument()
+    })
+
+    it('exposes the scope filter as a group of pressed toggles', () => {
+      render(<Calendar />)
+
+      const group = screen.getByRole('group', { name: 'Фильтр календаря' })
+      expect(
+        within(group).getByRole('button', { name: 'Все' })
+      ).toHaveAttribute('aria-pressed', 'true')
+      expect(
+        within(group).getByRole('button', { name: 'Личные' })
+      ).toHaveAttribute('aria-pressed', 'false')
+
+      fireEvent.click(within(group).getByRole('button', { name: 'Личные' }))
+
+      expect(
+        within(group).getByRole('button', { name: 'Личные' })
+      ).toHaveAttribute('aria-pressed', 'true')
+      expect(
+        within(group).getByRole('button', { name: 'Все' })
+      ).toHaveAttribute('aria-pressed', 'false')
+    })
+
+    it('names the month picker button with the visible month', () => {
+      render(<Calendar />)
+
+      expect(
+        screen.getByRole('button', { name: 'Выбрать месяц, Январь 2026' })
+      ).toBeInTheDocument()
+    })
+  })
 })
