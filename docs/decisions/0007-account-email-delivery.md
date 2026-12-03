@@ -4,7 +4,8 @@ Date: 2026-06-22
 
 ## Status
 
-Accepted
+Accepted. Extended later by the email outbox (T-021) and the Resend webhooks
+(T-022), which this decision had left out.
 
 ## Context
 
