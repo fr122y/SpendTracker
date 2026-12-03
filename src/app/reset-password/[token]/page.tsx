@@ -17,6 +17,8 @@ function getResetTitle(status: PasswordResetTokenStatus): string {
       return 'Срок ссылки истёк'
     case 'used':
       return 'Ссылка уже использована'
+    case 'superseded':
+      return 'Ссылка устарела'
     default:
       return 'Ссылка недействительна'
   }
@@ -30,6 +32,8 @@ function getResetDescription(status: PasswordResetTokenStatus): string {
       return 'Запросите новую ссылку для сброса пароля.'
     case 'used':
       return 'Для повторной смены пароля запросите новую ссылку.'
+    case 'superseded':
+      return 'Откройте самое свежее письмо.'
     default:
       return 'Проверьте ссылку или запросите новую.'
   }

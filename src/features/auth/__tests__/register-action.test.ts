@@ -41,6 +41,8 @@ jest.mock('drizzle-orm', () => ({
 }))
 
 jest.mock('@/shared/lib/account-email-outbox', () => ({
+  PASSWORD_RESET_TTL_MINUTES: 15,
+  EMAIL_VERIFICATION_TTL_HOURS: 24,
   enqueueAccountEmail: jest.fn(),
   processAccountEmailOutbox: jest.fn(),
 }))
@@ -192,6 +194,58 @@ describe('registerUser', () => {
       success: false,
       error: 'Произошла ошибка. Попробуйте ещё раз',
     })
+  })
+
+  it('logs the failure behind the generic error', async () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation()
+    const failure = new Error('db error')
+    mockTransaction.mockRejectedValueOnce(failure)
+
+    await registerUser({
+      name: 'Тест',
+      email: 'test@example.com',
+      password: 'password123',
+    })
+
+    expect(consoleError).toHaveBeenCalledWith('Registration failed', failure)
+    consoleError.mockRestore()
+  })
+
+  it('reads a duplicate-email code wrapped in the error cause', async () => {
+    mockTransaction.mockRejectedValueOnce(
+      Object.assign(new Error('Failed query'), { cause: { code: '23505' } })
+    )
+
+    await expect(
+      registerUser({
+        name: 'Тест',
+        email: 'test@example.com',
+        password: 'password123',
+      })
+    ).resolves.toEqual({
+      success: false,
+      error: 'Пользователь с таким email уже существует',
+    })
+  })
+
+  it('retries once when a wrapped cause reports a dropped connection', async () => {
+    mockTransaction.mockRejectedValueOnce(
+      Object.assign(new Error('Failed query'), {
+        cause: Object.assign(new Error('wrapper'), {
+          cause: { code: 'ECONNRESET' },
+        }),
+      })
+    )
+
+    await expect(
+      registerUser({
+        name: 'Тест',
+        email: 'test@example.com',
+        password: 'password123',
+      })
+    ).resolves.toEqual({ success: true })
+    // Failed attempt, then user transaction and verification-token transaction.
+    expect(mockTransaction).toHaveBeenCalledTimes(3)
   })
 
   it('normalizes email to lowercase', async () => {

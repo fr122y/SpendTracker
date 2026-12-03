@@ -8,6 +8,7 @@ const mockAuth = jest.fn()
 const mockEq = jest.fn((left: unknown, right: unknown) => ['eq', left, right])
 const mockAnd = jest.fn((...conditions: unknown[]) => conditions)
 const mockIsNull = jest.fn((value: unknown) => ['isNull', value])
+const mockGt = jest.fn((left: unknown, right: unknown) => ['gt', left, right])
 
 const mockLimit = jest.fn()
 const mockWhere = jest.fn(() => ({ limit: mockLimit }))
@@ -51,10 +52,13 @@ jest.mock('bcryptjs', () => ({
 jest.mock('drizzle-orm', () => ({
   and: (...conditions: unknown[]) => mockAnd(...conditions),
   eq: (left: unknown, right: unknown) => mockEq(left, right),
+  gt: (left: unknown, right: unknown) => mockGt(left, right),
   isNull: (value: unknown) => mockIsNull(value),
 }))
 
 jest.mock('@/shared/lib/account-email-outbox', () => ({
+  PASSWORD_RESET_TTL_MINUTES: 15,
+  EMAIL_VERIFICATION_TTL_HOURS: 24,
   enqueueAccountEmail: (...args: unknown[]) => mockEnqueueAccountEmail(...args),
   processAccountEmailOutbox: (...args: unknown[]) =>
     mockProcessAccountEmailOutbox(...args),
@@ -91,6 +95,7 @@ jest.mock('@/shared/db', () => ({
     tokenHash: 'passwordResetTokens.tokenHash',
     expiresAt: 'passwordResetTokens.expiresAt',
     usedAt: 'passwordResetTokens.usedAt',
+    createdAt: 'passwordResetTokens.createdAt',
   },
   emailVerificationTokens: {
     id: 'emailVerificationTokens.id',
@@ -230,7 +235,8 @@ describe('password reset actions', () => {
         idempotencyKey: expect.stringMatching(
           /^auth\.verify_email:user-1:[a-f0-9]{64}$/
         ),
-      })
+      }),
+      expect.objectContaining({ insert: mockInsert })
     )
     expect(mockAfter).toHaveBeenCalledTimes(1)
   })
@@ -321,7 +327,7 @@ describe('password reset actions', () => {
           id: 'token-2',
           userId: 'user-1',
           userPassword: 'hashed-password',
-          userEmailVerified: null,
+          userEmailVerified: new Date(),
           expiresAt: new Date(Date.now() + 60_000),
           usedAt: new Date(),
         },
@@ -384,7 +390,8 @@ describe('password reset actions', () => {
         idempotencyKey: expect.stringMatching(
           /^auth\.reset_password:user-1:[a-f0-9]{64}$/
         ),
-      })
+      }),
+      expect.objectContaining({ insert: mockInsert })
     )
     expect(mockAfter).toHaveBeenCalledTimes(1)
   })
@@ -485,6 +492,8 @@ describe('password reset actions', () => {
           usedAt: new Date(),
         },
       ])
+      // No newer token of the user: the link was consumed, not replaced.
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
 
     await expect(getPasswordResetTokenStatus('expired')).resolves.toBe(
@@ -588,6 +597,8 @@ describe('password reset actions', () => {
           usedAt: new Date(),
         },
       ])
+      // No newer token of the user: the link was consumed, not replaced.
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
         {
           id: 'token-2',
@@ -625,6 +636,148 @@ describe('password reset actions', () => {
       error: 'Пароль должен содержать минимум 8 символов',
     })
     expect(mockHashPassword).not.toHaveBeenCalled()
+  })
+
+  describe('replaced links and queued emails', () => {
+    const replacedResetRecord = {
+      id: 'token-old',
+      userId: 'user-1',
+      userEmail: 'user@example.com',
+      userPassword: 'hashed-password',
+      expiresAt: new Date(Date.now() + 60_000),
+      usedAt: new Date(),
+      createdAt: new Date(Date.now() - 120_000),
+    }
+
+    it('reports a verification link replaced by a newer one as outdated', async () => {
+      mockLimit.mockResolvedValueOnce([
+        {
+          id: 'token-old',
+          userId: 'user-1',
+          userPassword: 'hashed-password',
+          userEmailVerified: null,
+          expiresAt: new Date(Date.now() + 60_000),
+          usedAt: new Date(),
+        },
+      ])
+
+      await expect(verifyEmail('old')).resolves.toBe('superseded')
+      expect(mockTransaction).not.toHaveBeenCalled()
+    })
+
+    it('reports a reset link replaced by a newer one as outdated', async () => {
+      mockLimit
+        .mockResolvedValueOnce([replacedResetRecord])
+        .mockResolvedValueOnce([{ id: 'token-new' }])
+
+      await expect(getPasswordResetTokenStatus('old')).resolves.toBe(
+        'superseded'
+      )
+      expect(mockWhere).toHaveBeenLastCalledWith([
+        ['eq', 'passwordResetTokens.userId', 'user-1'],
+        ['gt', 'passwordResetTokens.createdAt', replacedResetRecord.createdAt],
+      ])
+    })
+
+    it('refuses a reset through a replaced link with the outdated-link text', async () => {
+      mockLimit
+        .mockResolvedValueOnce([replacedResetRecord])
+        .mockResolvedValueOnce([{ id: 'token-new' }])
+
+      await expect(
+        resetPassword({ token: 'old', password: 'new-password' })
+      ).resolves.toEqual({
+        success: false,
+        error: 'Ссылка устарела. Откройте самое свежее письмо',
+      })
+      expect(mockHashPassword).not.toHaveBeenCalled()
+    })
+
+    it('queues the reset email inside the transaction that issues the token', async () => {
+      mockLimit.mockResolvedValueOnce([
+        {
+          id: 'user-1',
+          email: 'user@example.com',
+          password: 'hashed-password',
+        },
+      ])
+
+      await requestPasswordReset({ email: 'user@example.com' })
+
+      expect(mockEnqueueAccountEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'auth.reset_password' }),
+        expect.objectContaining({ insert: mockInsert, update: mockUpdate })
+      )
+    })
+
+    it('queues the verification email inside the transaction that issues the token', async () => {
+      mockAuth.mockResolvedValueOnce({ user: { id: 'user-1' } })
+      mockLimit.mockResolvedValueOnce([
+        {
+          id: 'user-1',
+          email: 'user@example.com',
+          password: 'hashed-password',
+          emailVerified: null,
+        },
+      ])
+
+      await resendEmailVerification()
+
+      expect(mockEnqueueAccountEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'auth.verify_email' }),
+        expect.objectContaining({ insert: mockInsert, update: mockUpdate })
+      )
+    })
+
+    it('does not schedule sending when queueing the reset email fails', async () => {
+      mockLimit.mockResolvedValueOnce([
+        {
+          id: 'user-1',
+          email: 'user@example.com',
+          password: 'hashed-password',
+        },
+      ])
+      mockEnqueueAccountEmail.mockRejectedValueOnce(new Error('queue down'))
+
+      await expect(
+        requestPasswordReset({ email: 'user@example.com' })
+      ).resolves.toEqual({
+        success: true,
+        message:
+          'Если аккаунт с таким email существует, мы отправили ссылку для сброса пароля.',
+      })
+      expect(mockAfter).not.toHaveBeenCalled()
+      expect(console.error).toHaveBeenCalledWith(
+        'Password reset request failed',
+        expect.any(Error)
+      )
+    })
+
+    it('logs an unexpected failure while saving the new password', async () => {
+      mockLimit.mockResolvedValueOnce([
+        {
+          id: 'token-1',
+          userId: 'user-1',
+          userEmail: 'user@example.com',
+          userPassword: 'hashed-password',
+          expiresAt: new Date(Date.now() + 60_000),
+          usedAt: null,
+        },
+      ])
+      const failure = new Error('db down')
+      mockTransaction.mockRejectedValueOnce(failure)
+
+      await expect(
+        resetPassword({ token: 'token', password: 'new-password' })
+      ).resolves.toEqual({
+        success: false,
+        error: 'Произошла ошибка. Попробуйте ещё раз',
+      })
+      expect(console.error).toHaveBeenCalledWith(
+        'Password reset failed',
+        failure
+      )
+    })
   })
 
   describe('rate limits', () => {

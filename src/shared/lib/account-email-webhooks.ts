@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { eq } from 'drizzle-orm'
+import { and, eq, notInArray } from 'drizzle-orm'
 import { Resend, type WebhookEventPayload } from 'resend'
 
 import { accountEmailEvents, accountEmailMessages, db } from '@/shared/db'
@@ -10,6 +10,8 @@ import {
   suppressAccountEmailRecipient,
   type AccountEmailSuppressionReason,
 } from './account-email-suppression'
+
+type WebhookTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
 type ResendAccountEmailEventType =
   | 'email.sent'
@@ -149,6 +151,28 @@ function getEventStatus(event: ResendAccountEmailEvent): string {
   }
 }
 
+// Webhooks can arrive out of order. A status only moves to a higher rank, so
+// a late `sent` or `delivery_delayed` cannot roll back a delivered or bounced
+// message. Outbox states (pending, sending, expired, ...) are not listed and
+// rank below every provider event.
+const DELIVERY_STATUS_RANK: Record<string, number> = {
+  sent: 1,
+  delivery_delayed: 2,
+  delivered: 3,
+  failed: 4,
+  bounced: 4,
+  complained: 4,
+  suppressed: 4,
+}
+
+function getStatusesNotOverwrittenBy(status: string): string[] {
+  const rank = DELIVERY_STATUS_RANK[status] ?? 0
+
+  return Object.entries(DELIVERY_STATUS_RANK)
+    .filter(([, existingRank]) => existingRank >= rank)
+    .map(([existingStatus]) => existingStatus)
+}
+
 function getSuppressionReason(
   event: ResendAccountEmailEvent
 ): AccountEmailSuppressionReason | null {
@@ -180,9 +204,10 @@ function getEventReason(event: ResendAccountEmailEvent): string | null {
 }
 
 async function findAccountEmailMessageId(
+  tx: WebhookTransaction,
   providerMessageId: string
 ): Promise<string | null> {
-  const [message] = await db
+  const [message] = await tx
     .select({ id: accountEmailMessages.id })
     .from(accountEmailMessages)
     .where(eq(accountEmailMessages.providerMessageId, providerMessageId))
@@ -191,20 +216,31 @@ async function findAccountEmailMessageId(
   return message?.id ?? null
 }
 
-async function updateAccountEmailMessageDeliveryState(input: {
-  messageId: string
-  status: string
-  reason: string | null
-  now: Date
-}): Promise<void> {
-  await db
+async function updateAccountEmailMessageDeliveryState(
+  tx: WebhookTransaction,
+  input: {
+    messageId: string
+    status: string
+    reason: string | null
+    now: Date
+  }
+): Promise<void> {
+  await tx
     .update(accountEmailMessages)
     .set({
       status: input.status,
       lastError: input.reason,
       updatedAt: input.now,
     })
-    .where(eq(accountEmailMessages.id, input.messageId))
+    .where(
+      and(
+        eq(accountEmailMessages.id, input.messageId),
+        notInArray(
+          accountEmailMessages.status,
+          getStatusesNotOverwrittenBy(input.status)
+        )
+      )
+    )
 }
 
 export async function processResendAccountEmailWebhook(input: {
@@ -223,51 +259,67 @@ export async function processResendAccountEmailWebhook(input: {
   const providerMessageId = event.data.email_id
   const recipientEmail = getRecipientEmail(event)
   const reason = getEventReason(event)
-  const accountEmailMessageId =
-    await findAccountEmailMessageId(providerMessageId)
+  // The event row, the message status and the suppression are written
+  // together: if one write fails, nothing is stored, and Resend's retry of
+  // the same event is processed again instead of being taken for a duplicate.
+  const inserted = await db.transaction(async (tx) => {
+    const accountEmailMessageId = await findAccountEmailMessageId(
+      tx,
+      providerMessageId
+    )
 
-  const inserted = await db
-    .insert(accountEmailEvents)
-    .values({
-      provider: 'resend',
-      providerEventId,
-      type: event.type,
-      providerMessageId,
-      recipientEmail,
-      accountEmailMessageId,
-      payloadJson: event,
-      reason,
-      createdAt: parseEventDate(event.created_at, now),
-      receivedAt: now,
-    })
-    .onConflictDoNothing({
-      target: accountEmailEvents.providerEventId,
-    })
-    .returning({ id: accountEmailEvents.id })
+    const insertedEvents = await tx
+      .insert(accountEmailEvents)
+      .values({
+        provider: 'resend',
+        providerEventId,
+        type: event.type,
+        providerMessageId,
+        recipientEmail,
+        accountEmailMessageId,
+        payloadJson: event,
+        reason,
+        createdAt: parseEventDate(event.created_at, now),
+        receivedAt: now,
+      })
+      .onConflictDoNothing({
+        target: accountEmailEvents.providerEventId,
+      })
+      .returning({ id: accountEmailEvents.id })
 
-  if (inserted.length === 0) {
+    if (insertedEvents.length === 0) {
+      return false
+    }
+
+    if (accountEmailMessageId) {
+      await updateAccountEmailMessageDeliveryState(tx, {
+        messageId: accountEmailMessageId,
+        status: getEventStatus(event),
+        reason,
+        now,
+      })
+    }
+
+    const suppressionReason = getSuppressionReason(event)
+
+    if (suppressionReason) {
+      await suppressAccountEmailRecipient(
+        {
+          email: recipientEmail,
+          reason: suppressionReason,
+          source: 'resend_webhook',
+          providerMessageId,
+          now,
+        },
+        tx
+      )
+    }
+
+    return true
+  })
+
+  if (!inserted) {
     return { status: 'duplicate', type: event.type }
-  }
-
-  if (accountEmailMessageId) {
-    await updateAccountEmailMessageDeliveryState({
-      messageId: accountEmailMessageId,
-      status: getEventStatus(event),
-      reason,
-      now,
-    })
-  }
-
-  const suppressionReason = getSuppressionReason(event)
-
-  if (suppressionReason) {
-    await suppressAccountEmailRecipient({
-      email: recipientEmail,
-      reason: suppressionReason,
-      source: 'resend_webhook',
-      providerMessageId,
-      now,
-    })
   }
 
   return { status: 'processed', type: event.type }

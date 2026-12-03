@@ -21,6 +21,17 @@ export async function POST(request: Request) {
       },
     })
   } catch (error) {
+    if (
+      error instanceof AccountEmailWebhookError &&
+      error.code === 'configuration_error'
+    ) {
+      // Our setup is broken, not the request: answer 500 so Resend retries
+      // and the failure shows up in the logs.
+      console.error('Resend account email webhook misconfigured', error)
+
+      return new Response('Internal Server Error', { status: 500 })
+    }
+
     if (error instanceof AccountEmailWebhookError) {
       return new Response('Invalid webhook', { status: 400 })
     }

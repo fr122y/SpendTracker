@@ -3,7 +3,7 @@
 import { createHash, randomBytes } from 'crypto'
 
 import bcrypt from 'bcryptjs'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, gt, isNull } from 'drizzle-orm'
 import { after } from 'next/server'
 import { z } from 'zod'
 
@@ -22,7 +22,9 @@ import {
 } from '@/shared/db'
 import { accountNameSchema, accountPasswordSchema } from '@/shared/lib'
 import {
+  EMAIL_VERIFICATION_TTL_HOURS,
   enqueueAccountEmail,
+  PASSWORD_RESET_TTL_MINUTES,
   processAccountEmailOutbox,
 } from '@/shared/lib/account-email-outbox'
 import {
@@ -45,8 +47,7 @@ const passwordResetSchema = z.object({
   password: accountPasswordSchema,
 })
 
-const PASSWORD_RESET_TTL_MINUTES = 15
-const EMAIL_VERIFICATION_TTL_HOURS = 24
+const SUPERSEDED_LINK_MESSAGE = 'Ссылка устарела. Откройте самое свежее письмо'
 const PASSWORD_RESET_SUCCESS_MESSAGE =
   'Если аккаунт с таким email существует, мы отправили ссылку для сброса пароля.'
 const EMAIL_VERIFICATION_RESEND_MESSAGE =
@@ -64,12 +65,19 @@ export type ResetPasswordResult =
   | { success: true }
   | { success: false; error: string }
 
-export type PasswordResetTokenStatus = 'valid' | 'invalid' | 'expired' | 'used'
+// 'superseded': a newer link of the same user replaced this one.
+export type PasswordResetTokenStatus =
+  | 'valid'
+  | 'invalid'
+  | 'expired'
+  | 'used'
+  | 'superseded'
 export type EmailVerificationTokenStatus =
   | 'success'
   | 'invalid'
   | 'expired'
   | 'used'
+  | 'superseded'
 
 export type EmailVerificationStatus =
   | {
@@ -85,13 +93,25 @@ export type ResendEmailVerificationResult =
   | { success: true; message: string }
   | { success: false; error: string }
 
+// Drizzle wraps the driver error, so the Postgres code may sit in `cause`.
 function getErrorCode(error: unknown): string | undefined {
-  if (!error || typeof error !== 'object' || !('code' in error)) {
-    return undefined
+  let current: unknown = error
+
+  for (let depth = 0; depth <= 3; depth += 1) {
+    if (!current || typeof current !== 'object') {
+      return undefined
+    }
+
+    const { code, cause } = current as { code?: unknown; cause?: unknown }
+
+    if (typeof code === 'string') {
+      return code
+    }
+
+    current = cause
   }
 
-  const { code } = error as { code?: unknown }
-  return typeof code === 'string' ? code : undefined
+  return undefined
 }
 
 function isRetriableDbError(error: unknown): boolean {
@@ -163,7 +183,13 @@ async function issueEmailVerificationToken(input: {
   const tokenHash = hashEmailVerificationToken(token)
   const now = new Date()
   const expiresAt = addHours(now, EMAIL_VERIFICATION_TTL_HOURS)
+  const verifyUrl = createEmailVerificationUrl(token)
+  const emailPayload = createEmailVerificationEmail({
+    verifyUrl,
+    expiresInHours: EMAIL_VERIFICATION_TTL_HOURS,
+  })
 
+  // The token and its email are saved together or not at all.
   await db.transaction(async (tx) => {
     await tx
       .update(emailVerificationTokens)
@@ -180,23 +206,21 @@ async function issueEmailVerificationToken(input: {
       tokenHash,
       expiresAt,
     })
+
+    await enqueueAccountEmail(
+      {
+        type: 'auth.verify_email',
+        to: input.email,
+        userId: input.userId,
+        subject: emailPayload.subject,
+        text: emailPayload.text,
+        html: emailPayload.html,
+        idempotencyKey: `auth.verify_email:${input.userId}:${tokenHash}`,
+      },
+      tx
+    )
   })
 
-  const verifyUrl = createEmailVerificationUrl(token)
-  const emailPayload = createEmailVerificationEmail({
-    verifyUrl,
-    expiresInHours: EMAIL_VERIFICATION_TTL_HOURS,
-  })
-
-  await enqueueAccountEmail({
-    type: 'auth.verify_email',
-    to: input.email,
-    userId: input.userId,
-    subject: emailPayload.subject,
-    text: emailPayload.text,
-    html: emailPayload.html,
-    idempotencyKey: `auth.verify_email:${input.userId}:${tokenHash}`,
-  })
   scheduleAccountEmailOutboxProcessing()
 }
 
@@ -208,6 +232,7 @@ async function getPasswordResetRecord(token: string): Promise<
       userPassword: string | null
       expiresAt: Date
       usedAt: Date | null
+      createdAt: Date
     }
   | undefined
 > {
@@ -220,6 +245,7 @@ async function getPasswordResetRecord(token: string): Promise<
       userPassword: users.password,
       expiresAt: passwordResetTokens.expiresAt,
       usedAt: passwordResetTokens.usedAt,
+      createdAt: passwordResetTokens.createdAt,
     })
     .from(passwordResetTokens)
     .innerJoin(users, eq(passwordResetTokens.userId, users.id))
@@ -227,6 +253,26 @@ async function getPasswordResetRecord(token: string): Promise<
     .limit(1)
 
   return record
+}
+
+// A used reset token is either consumed or replaced. Issuing a new token
+// retires the older ones, so a newer token means this one was replaced.
+async function hasNewerPasswordResetToken(record: {
+  userId: string
+  createdAt: Date
+}): Promise<boolean> {
+  const [newer] = await db
+    .select({ id: passwordResetTokens.id })
+    .from(passwordResetTokens)
+    .where(
+      and(
+        eq(passwordResetTokens.userId, record.userId),
+        gt(passwordResetTokens.createdAt, record.createdAt)
+      )
+    )
+    .limit(1)
+
+  return Boolean(newer)
 }
 
 async function getEmailVerificationRecord(token: string): Promise<
@@ -323,6 +369,7 @@ export async function registerUser(formData: {
         continue
       }
 
+      console.error('Registration failed', error)
       return { success: false, error: 'Произошла ошибка. Попробуйте ещё раз' }
     }
   }
@@ -416,8 +463,9 @@ export async function verifyEmail(
     return 'invalid'
   }
 
+  // Using a link verifies the email; replacing it does not.
   if (record.usedAt) {
-    return 'used'
+    return record.userEmailVerified ? 'used' : 'superseded'
   }
 
   if (record.expiresAt.getTime() <= Date.now()) {
@@ -501,11 +549,18 @@ export async function requestPasswordReset(formData: {
       return { success: true, message: PASSWORD_RESET_SUCCESS_MESSAGE }
     }
 
+    const recipientEmail = user.email
     const token = createPasswordResetToken()
     const tokenHash = hashPasswordResetToken(token)
     const now = new Date()
     const expiresAt = addMinutes(now, PASSWORD_RESET_TTL_MINUTES)
+    const resetUrl = createPasswordResetUrl(token)
+    const emailPayload = createPasswordResetEmail({
+      resetUrl,
+      expiresInMinutes: PASSWORD_RESET_TTL_MINUTES,
+    })
 
+    // The token and its email are saved together or not at all.
     await db.transaction(async (tx) => {
       await tx
         .update(passwordResetTokens)
@@ -522,23 +577,21 @@ export async function requestPasswordReset(formData: {
         tokenHash,
         expiresAt,
       })
+
+      await enqueueAccountEmail(
+        {
+          type: 'auth.reset_password',
+          to: recipientEmail,
+          userId: user.id,
+          subject: emailPayload.subject,
+          text: emailPayload.text,
+          html: emailPayload.html,
+          idempotencyKey: `auth.reset_password:${user.id}:${tokenHash}`,
+        },
+        tx
+      )
     })
 
-    const resetUrl = createPasswordResetUrl(token)
-    const emailPayload = createPasswordResetEmail({
-      resetUrl,
-      expiresInMinutes: PASSWORD_RESET_TTL_MINUTES,
-    })
-
-    await enqueueAccountEmail({
-      type: 'auth.reset_password',
-      to: user.email,
-      userId: user.id,
-      subject: emailPayload.subject,
-      text: emailPayload.text,
-      html: emailPayload.html,
-      idempotencyKey: `auth.reset_password:${user.id}:${tokenHash}`,
-    })
     scheduleAccountEmailOutboxProcessing()
 
     return { success: true, message: PASSWORD_RESET_SUCCESS_MESSAGE }
@@ -562,7 +615,7 @@ export async function getPasswordResetTokenStatus(
   }
 
   if (record.usedAt) {
-    return 'used'
+    return (await hasNewerPasswordResetToken(record)) ? 'superseded' : 'used'
   }
 
   if (record.expiresAt.getTime() <= Date.now()) {
@@ -590,7 +643,12 @@ export async function resetPassword(formData: {
   }
 
   if (record.usedAt) {
-    return { success: false, error: 'Ссылка уже была использована' }
+    return {
+      success: false,
+      error: (await hasNewerPasswordResetToken(record))
+        ? SUPERSEDED_LINK_MESSAGE
+        : 'Ссылка уже была использована',
+    }
   }
 
   if (record.expiresAt.getTime() <= Date.now()) {
@@ -633,7 +691,8 @@ export async function resetPassword(formData: {
     forgetUserSessionChecks(record.userId)
 
     return { success: true }
-  } catch {
+  } catch (error) {
+    console.error('Password reset failed', error)
     return { success: false, error: 'Произошла ошибка. Попробуйте ещё раз' }
   }
 }

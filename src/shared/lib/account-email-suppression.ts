@@ -9,6 +9,10 @@ export type AccountEmailSuppressionReason =
   | 'complained'
   | 'suppressed'
 
+type SuppressionTransaction = Parameters<
+  Parameters<typeof db.transaction>[0]
+>[0]
+
 export type SuppressAccountEmailRecipientInput = {
   email: string
   reason: AccountEmailSuppressionReason
@@ -39,8 +43,13 @@ export async function isAccountEmailSuppressed(
   return rows.length > 0
 }
 
+/**
+ * Pass `executor` to write inside the caller's transaction; without it the
+ * write runs on its own.
+ */
 export async function suppressAccountEmailRecipient(
-  input: SuppressAccountEmailRecipientInput
+  input: SuppressAccountEmailRecipientInput,
+  executor: typeof db | SuppressionTransaction = db
 ): Promise<void> {
   const now = input.now ?? new Date()
   const email = normalizeAccountEmailRecipient(input.email)
@@ -49,7 +58,7 @@ export async function suppressAccountEmailRecipient(
     return
   }
 
-  await db
+  await executor
     .insert(accountEmailSuppressions)
     .values({
       email,
