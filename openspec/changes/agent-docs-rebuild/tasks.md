@@ -18,7 +18,7 @@
 
 ## 3. Правки владельца
 
-- [ ] 3.1 Убрать `style` из типов `Change: none` в `scripts/commitlint/change-trailer-rule.cjs`, `.github/scripts/change-trailer.mjs` и `.github/pull_request_template.md`.
-- [ ] 3.2 Обновить заголовок `.github/e2e-specs.txt`.
-- [ ] 3.3 Убрать скрипт `db:generate` из `package.json`.
-- [ ] 3.4 Решить судьбу `docs/context/OPEN_QUESTIONS.md` и ссылки на него в `.github/pull_request_template.md`.
+- [x] 3.1 Убрать `style` из типов `Change: none` в `scripts/commitlint/change-trailer-rule.cjs`, `.github/scripts/change-trailer.mjs` и `.github/pull_request_template.md`.
+- [x] 3.2 Обновить заголовок `.github/e2e-specs.txt`.
+- [x] 3.3 Убрать скрипт `db:generate` из `package.json`.
+- [x] 3.4 Решить судьбу `docs/context/OPEN_QUESTIONS.md` и ссылки на него в `.github/pull_request_template.md`.

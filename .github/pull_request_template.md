@@ -28,7 +28,7 @@ What automated and manual checks were run?
 Issue, documentation, or related pull request. `Change: <change-id>` and
 `Refs: <task-id>` belong in the commit message, not only here. Every commit
 carries exactly one `Change: <change-id>`, or `Change: none` for ci, build,
-chore, docs, test, and style commits outside any change.
+chore, docs, and test commits outside any change.
 
 ## Related issue (if any)
 
@@ -57,7 +57,6 @@ Verification notes:
 ## Project Memory
 
 - [ ] Docs were updated if behavior, architecture, scope, workflow, or project memory changed.
-- [ ] `OPEN_QUESTIONS.md` was updated if new unresolved questions appeared.
 - [ ] ADR was added or updated if an important decision was made.
 
 ## Agent Handoff

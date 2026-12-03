@@ -75,6 +75,5 @@ calls; keep the files otherwise intact and do not install the CLI globally.
 ## Before Reporting Ready
 
 - `git diff main...HEAD --stat` lists only files of this task.
-- The spec delta, ADRs, and `docs/context/OPEN_QUESTIONS.md` reflect the
-  change where it affects them.
+- The spec delta and ADRs reflect the change where it affects them.
 - No debug code, temporary files, or commented-out code remain.
