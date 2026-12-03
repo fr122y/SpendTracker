@@ -8,11 +8,26 @@ import {
   AccountEmailError,
   sendAccountEmail,
   validateAccountEmailInput,
+  type AccountEmailType,
   type SendAccountEmailInput,
 } from './account-email'
 import { isAccountEmailSuppressed } from './account-email-suppression'
 
 type AccountEmailMessage = typeof accountEmailMessages.$inferSelect
+
+/** The database or an open transaction that the queued email is written through. */
+export type AccountEmailExecutor =
+  | typeof db
+  | Parameters<Parameters<typeof db.transaction>[0]>[0]
+
+/** How long the link in each account email stays valid. */
+export const PASSWORD_RESET_TTL_MINUTES = 15
+export const EMAIL_VERIFICATION_TTL_HOURS = 24
+
+const LINK_TTL_MINUTES: Record<AccountEmailType, number> = {
+  'auth.reset_password': PASSWORD_RESET_TTL_MINUTES,
+  'auth.verify_email': EMAIL_VERIFICATION_TTL_HOURS * 60,
+}
 
 export type EnqueueAccountEmailInput = SendAccountEmailInput & {
   userId?: string
@@ -25,6 +40,7 @@ export type ProcessAccountEmailOutboxResult = {
   failed: number
   suppressed: number
   skipped: number
+  expired: number
 }
 
 const DEFAULT_PROCESS_LIMIT = 10
@@ -44,6 +60,18 @@ function getNextRetryAt(now: Date, attemptsCount: number): Date {
     ]
 
   return addMinutes(now, minutes)
+}
+
+// The message is queued in the same transaction that issues its link, so the
+// message's createdAt is the link's start.
+function isLinkExpired(message: AccountEmailMessage, now: Date): boolean {
+  const ttlMinutes = LINK_TTL_MINUTES[message.type as AccountEmailType]
+
+  if (ttlMinutes === undefined) {
+    return false
+  }
+
+  return addMinutes(message.createdAt, ttlMinutes).getTime() <= now.getTime()
 }
 
 function getErrorMessage(error: unknown): string {
@@ -142,6 +170,21 @@ async function markMessageSuppressed(
     .where(eq(accountEmailMessages.id, message.id))
 }
 
+async function markMessageExpired(
+  message: AccountEmailMessage,
+  now: Date
+): Promise<void> {
+  await db
+    .update(accountEmailMessages)
+    .set({
+      status: 'expired',
+      lastError: 'Link expired before the email was sent',
+      nextRetryAt: null,
+      updatedAt: now,
+    })
+    .where(eq(accountEmailMessages.id, message.id))
+}
+
 async function markMessageFailed(
   message: AccountEmailMessage,
   error: unknown,
@@ -166,11 +209,12 @@ async function markMessageFailed(
 }
 
 export async function enqueueAccountEmail(
-  input: EnqueueAccountEmailInput
+  input: EnqueueAccountEmailInput,
+  executor: AccountEmailExecutor = db
 ): Promise<void> {
   validateAccountEmailInput(input)
 
-  await db
+  await executor
     .insert(accountEmailMessages)
     .values({
       type: input.type,
@@ -223,6 +267,7 @@ export async function processAccountEmailOutbox(input?: {
     failed: 0,
     suppressed: 0,
     skipped: 0,
+    expired: 0,
   }
 
   for (const message of messages) {
@@ -236,6 +281,12 @@ export async function processAccountEmailOutbox(input?: {
     result.processed += 1
 
     try {
+      if (isLinkExpired(message, now)) {
+        await markMessageExpired(message, now)
+        result.expired += 1
+        continue
+      }
+
       if (await isAccountEmailSuppressed(message.recipientEmail)) {
         await markMessageSuppressed(message, now)
         result.suppressed += 1

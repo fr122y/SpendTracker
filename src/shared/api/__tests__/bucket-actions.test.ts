@@ -179,23 +179,59 @@ describe('bucket-actions', () => {
     ])
   })
 
-  it('allows an empty label while a new bucket is being edited', async () => {
-    await updateBuckets([
-      {
-        id: 'bucket-draft',
-        label: '',
-        percentage: 0,
-      },
+  it.each(['', '   '])(
+    'rejects the empty label %p before replacing stored data',
+    async (label) => {
+      await expect(
+        updateBuckets([
+          { id: 'bucket-1', label: 'Накопления', percentage: 10 },
+          { id: 'bucket-draft', label, percentage: 0 },
+        ])
+      ).rejects.toThrow('Bucket label is required')
+
+      expect(dbModule.__mocks.deleteWhere).not.toHaveBeenCalled()
+      expect(dbModule.__mocks.insertValues).not.toHaveBeenCalled()
+    }
+  )
+
+  it('keeps saving a stored bucket whose label was saved empty before', async () => {
+    dbModule.__mocks.transactionLegacyRows.mockResolvedValueOnce([
+      { id: 'legacy-empty', label: '', basis: 'percentage' },
+      { id: 'bucket-1', label: 'Накопления', basis: 'percentage' },
     ])
 
-    expect(dbModule.__mocks.insertValues).toHaveBeenCalledWith([
-      {
-        id: 'bucket-draft',
-        userId: 'user-1',
-        label: '',
-        percentage: 0,
-      },
+    await updateBuckets([
+      { id: 'legacy-empty', label: '', percentage: 5 },
+      { id: 'bucket-1', label: 'Накопления', percentage: 20 },
     ])
+
+    expect(dbModule.__mocks.insertValues).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects clearing the label of a stored named bucket', async () => {
+    dbModule.__mocks.transactionLegacyRows.mockResolvedValueOnce([
+      { id: 'bucket-1', label: 'Накопления', basis: 'percentage' },
+    ])
+
+    await expect(
+      updateBuckets([{ id: 'bucket-1', label: '  ', percentage: 20 }])
+    ).rejects.toThrow('Bucket label is required')
+
+    expect(dbModule.__mocks.deleteWhere).not.toHaveBeenCalled()
+  })
+
+  it('accepts a 100-character label and rejects 101', async () => {
+    await updateBuckets([
+      { id: 'bucket-1', label: 'н'.repeat(100), percentage: 10 },
+    ])
+    expect(dbModule.__mocks.insertValues).toHaveBeenCalledTimes(1)
+
+    await expect(
+      updateBuckets([
+        { id: 'bucket-1', label: 'н'.repeat(101), percentage: 10 },
+      ])
+    ).rejects.toThrow('Invalid bucket label')
+    expect(dbModule.__mocks.insertValues).toHaveBeenCalledTimes(1)
   })
 
   it('allows an over-budget allocation to be saved', async () => {
@@ -310,7 +346,13 @@ describe('bucket-actions', () => {
 
   it('does not replace hidden legacy amounts when income is zero', async () => {
     dbModule.__mocks.transactionLegacyRows.mockResolvedValueOnce([
-      { amountKopecks: 1_500_000, salary: 0 },
+      {
+        id: 'old',
+        label: 'Старая',
+        basis: 'amount',
+        amountKopecks: 1_500_000,
+        salary: 0,
+      },
     ])
 
     await expect(
@@ -322,7 +364,13 @@ describe('bucket-actions', () => {
 
   it('does not replace hidden legacy amounts with missing stored values', async () => {
     dbModule.__mocks.transactionLegacyRows.mockResolvedValueOnce([
-      { amountKopecks: null, salary: 80_000 },
+      {
+        id: 'old',
+        label: 'Старая',
+        basis: 'amount',
+        amountKopecks: null,
+        salary: 80_000,
+      },
     ])
 
     await expect(

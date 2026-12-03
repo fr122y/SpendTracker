@@ -171,6 +171,7 @@ describe('account email outbox', () => {
       failed: 0,
       suppressed: 0,
       skipped: 0,
+      expired: 0,
     })
     expect(mockSendAccountEmail).toHaveBeenCalledWith({
       type: 'auth.reset_password',
@@ -221,6 +222,7 @@ describe('account email outbox', () => {
       failed: 0,
       suppressed: 1,
       skipped: 0,
+      expired: 0,
     })
     expect(mockSendAccountEmail).not.toHaveBeenCalled()
     expect(mockUpdateSet).toHaveBeenCalledWith(
@@ -282,7 +284,98 @@ describe('account email outbox', () => {
       failed: 0,
       suppressed: 0,
       skipped: 1,
+      expired: 0,
     })
     expect(mockSendAccountEmail).not.toHaveBeenCalled()
+  })
+
+  it('writes the queued email through the transaction it is given', async () => {
+    const txOnConflictDoNothing = jest.fn().mockResolvedValue(undefined)
+    const txInsertValues = jest.fn(() => ({
+      onConflictDoNothing: txOnConflictDoNothing,
+    }))
+    const tx = { insert: jest.fn(() => ({ values: txInsertValues })) }
+
+    await enqueueAccountEmail(
+      {
+        type: 'auth.reset_password',
+        to: 'user@example.com',
+        userId: 'user-1',
+        subject: 'Reset password',
+        text: 'Reset link',
+        html: '<p>Reset link</p>',
+        idempotencyKey: 'auth.reset_password:user-1:token',
+      },
+      tx as unknown as Parameters<typeof enqueueAccountEmail>[1]
+    )
+
+    expect(tx.insert).toHaveBeenCalledTimes(1)
+    expect(txInsertValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idempotencyKey: 'auth.reset_password:user-1:token',
+      })
+    )
+    expect(mockInsert).not.toHaveBeenCalled()
+  })
+
+  it('marks a reset email older than its 15-minute link as expired without sending', async () => {
+    mockLimit.mockResolvedValueOnce([
+      { ...message, createdAt: new Date('2026-06-24T11:45:00.000Z') },
+    ])
+
+    const result = await processAccountEmailOutbox({ now, limit: 1 })
+
+    expect(result).toEqual({
+      processed: 1,
+      sent: 0,
+      retried: 0,
+      failed: 0,
+      suppressed: 0,
+      skipped: 0,
+      expired: 1,
+    })
+    expect(mockSendAccountEmail).not.toHaveBeenCalled()
+    expect(mockIsAccountEmailSuppressed).not.toHaveBeenCalled()
+    expect(mockUpdateSet).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        status: 'expired',
+        lastError: 'Link expired before the email was sent',
+        nextRetryAt: null,
+        updatedAt: now,
+      })
+    )
+  })
+
+  it('still sends a reset email whose link is younger than 15 minutes', async () => {
+    mockLimit.mockResolvedValueOnce([
+      { ...message, createdAt: new Date('2026-06-24T11:46:00.000Z') },
+    ])
+
+    const result = await processAccountEmailOutbox({ now, limit: 1 })
+
+    expect(result.sent).toBe(1)
+    expect(result.expired).toBe(0)
+  })
+
+  it('expires a verification email only after its 24-hour link', async () => {
+    const verifyMessage = {
+      ...message,
+      type: 'auth.verify_email',
+      idempotencyKey: 'auth.verify_email:user-1:token',
+    }
+    mockLimit.mockResolvedValueOnce([
+      { ...verifyMessage, createdAt: new Date('2026-06-23T13:00:00.000Z') },
+      {
+        ...verifyMessage,
+        id: 'message-2',
+        createdAt: new Date('2026-06-23T12:00:00.000Z'),
+      },
+    ])
+
+    const result = await processAccountEmailOutbox({ now, limit: 2 })
+
+    expect(result.sent).toBe(1)
+    expect(result.expired).toBe(1)
+    expect(mockSendAccountEmail).toHaveBeenCalledTimes(1)
   })
 })

@@ -93,8 +93,11 @@ export async function flushExpenseDeletes(
       const outcome = await deleteExpenseForUser(id.toLowerCase(), userId)
       if (outcome.status === 'deleted') result.deleted.push(id)
       else result.skipped.push(id)
-    } catch {
-      // Another user's record or an archived pocket: nothing to delete here.
+    } catch (error) {
+      // An expected refusal (another user's record, an archived pocket) or a
+      // database failure: the id is skipped either way, and the log tells
+      // them apart by the error.
+      console.error('[expense-flush] delete failed', { id }, error)
       result.skipped.push(id)
     }
   }

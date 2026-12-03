@@ -9,9 +9,13 @@ jest.mock('drizzle-orm', () => ({
 }))
 
 jest.mock('@/shared/db', () => {
+  const directUpdateReturning = jest.fn()
   const mocks = {
     insertValues: jest.fn(() => ({ onConflictDoUpdate: jest.fn() })),
-    directUpdateSet: jest.fn(() => ({ where: jest.fn() })),
+    directUpdateReturning,
+    directUpdateSet: jest.fn(() => ({
+      where: jest.fn(() => ({ returning: directUpdateReturning })),
+    })),
   }
 
   return {
@@ -21,6 +25,7 @@ jest.mock('@/shared/db', () => {
     weeklyBudgetLimits: {
       userId: 'weeklyBudgetLimit.userId',
       effectiveWeekStart: 'weeklyBudgetLimit.effectiveWeekStart',
+      amount: 'weeklyBudgetLimit.amount',
     },
     db: {
       select: jest.fn(),
@@ -33,15 +38,26 @@ jest.mock('@/shared/db', () => {
 
 import { auth } from '@/shared/auth'
 
-import { setWeeklyLimitForWeek, updateSettings } from '../settings-actions'
+import {
+  getSettings,
+  setWeeklyLimitForWeek,
+  updateSettings,
+} from '../settings-actions'
 
 describe('weekly limit server validation', () => {
   const dbModule = jest.requireMock('@/shared/db') as {
-    __mocks: { insertValues: jest.Mock; directUpdateSet: jest.Mock }
+    __mocks: {
+      insertValues: jest.Mock
+      directUpdateSet: jest.Mock
+      directUpdateReturning: jest.Mock
+    }
   }
 
   beforeEach(() => {
     jest.clearAllMocks()
+    dbModule.__mocks.directUpdateReturning.mockResolvedValue([
+      { userId: 'user-1' },
+    ])
     ;(auth as jest.Mock).mockResolvedValue({ user: { id: 'user-1' } })
   })
 
@@ -134,5 +150,75 @@ describe('weekly limit server validation', () => {
       updateSettings({ weeklyLimit: 0, weeklyLimitWeekStart: '2026-10-12' })
     ).rejects.toThrow('Лимит должен быть больше 0')
     expect(dbModule.__mocks.insertValues).not.toHaveBeenCalled()
+  })
+})
+
+describe('getSettings weekly limit history', () => {
+  const dbModule = jest.requireMock('@/shared/db') as {
+    db: { select: jest.Mock }
+  }
+
+  function mockSettingsRows(
+    weeklyLimit: number,
+    persisted: { effectiveWeekStart: string; amount: number }[]
+  ) {
+    dbModule.db.select
+      .mockImplementationOnce(() => ({
+        from: () => ({
+          where: () =>
+            Promise.resolve([
+              { weeklyLimit, salaryDay: 10, advanceDay: 25, salary: 0 },
+            ]),
+        }),
+      }))
+      .mockImplementationOnce(() => ({
+        from: () => ({
+          where: () => ({ orderBy: () => Promise.resolve(persisted) }),
+        }),
+      }))
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    ;(auth as jest.Mock).mockResolvedValue({ user: { id: 'user-1' } })
+  })
+
+  it('keeps the default limit for weeks before the first change of a new user', async () => {
+    // A new user has no baseline row: seeding writes only user_settings.
+    mockSettingsRows(10000, [
+      { effectiveWeekStart: '2026-10-12', amount: 8000 },
+    ])
+
+    const settings = await getSettings()
+
+    expect(settings.weeklyLimits).toEqual([
+      { effectiveWeekStart: '1970-01-05', amount: 10000 },
+      { effectiveWeekStart: '2026-10-12', amount: 8000 },
+    ])
+  })
+
+  it('does not add a second baseline when the history already has one', async () => {
+    mockSettingsRows(10000, [
+      { effectiveWeekStart: '1970-01-05', amount: 7000 },
+      { effectiveWeekStart: '2026-10-12', amount: 8000 },
+    ])
+
+    const settings = await getSettings()
+
+    expect(settings.weeklyLimits).toEqual([
+      { effectiveWeekStart: '1970-01-05', amount: 7000 },
+      { effectiveWeekStart: '2026-10-12', amount: 8000 },
+    ])
+  })
+
+  it('uses the stored default as the only limit when there is no history', async () => {
+    mockSettingsRows(12000, [])
+
+    const settings = await getSettings()
+
+    expect(settings.weeklyLimits).toEqual([
+      { effectiveWeekStart: '1970-01-05', amount: 12000 },
+    ])
+    expect(settings.weeklyLimit).toBe(12000)
   })
 })

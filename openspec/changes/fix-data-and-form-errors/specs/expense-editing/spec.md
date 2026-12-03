@@ -60,3 +60,25 @@ A delete confirmation MUST name the record by description, amount, and date. In 
 - **WHEN** the page is hidden and the server skips that id in the flush
 - **THEN** the record reappears in the journal
 - **AND** the user sees the same refusal message as for that delete in the journal
+
+## ADDED Requirements
+
+### Requirement: Validate operation fields on creation
+
+The server MUST check a new operation with the same rules as a changed one. An operation type outside the known types (expense, project withdrawal, project return, pocket transfer) MUST be rejected. A shared budget category MUST be accepted only together with its shared budget; an operation with a shared budget category and no shared budget MUST be rejected. A rejected operation MUST NOT be stored. The length of the category name and the emoji copied into an operation MUST NOT be checked on creation, so that an operation in a stored category with a name over the category limit can still be added.
+
+#### Scenario: Unknown operation type
+
+- **WHEN** a client sends a new operation with the type `refund`
+- **THEN** the server rejects it and nothing is stored
+
+#### Scenario: Shared category without a shared budget
+
+- **WHEN** a client sends a new operation with a shared budget category and no shared budget
+- **THEN** the server rejects it and nothing is stored
+
+#### Scenario: Expense in a legacy long category
+
+- **GIVEN** the user has a stored category with a 90-character name
+- **WHEN** the user adds an expense in that category
+- **THEN** the expense is stored with that category

@@ -12,8 +12,12 @@ import {
   sharedBudgetWeeklyLimits,
   users,
 } from '@/shared/db'
-import { isValidWeeklyLimitAmount } from '@/shared/lib/finance-selectors'
+import {
+  isValidWeeklyLimitAmount,
+  isWeekStartDate,
+} from '@/shared/lib/finance-selectors'
 import { normalizeMoneyAmount } from '@/shared/lib/money-amount'
+import { assertSharedBudgetNameLength } from '@/shared/lib/text-limits'
 
 import { requireActiveMembership, requireOwner } from './shared-budget-access'
 import { isUnsavedRecordId } from './unsaved-record'
@@ -39,7 +43,17 @@ function requireValidBudgetName(name: string): string {
   if (!trimmedName) {
     throw new Error('Shared budget name is required')
   }
+  assertSharedBudgetNameLength(trimmedName)
   return trimmedName
+}
+
+/** The same week start rule as the personal weekly limit. */
+function requireWeekStart(effectiveWeekStart: unknown): void {
+  if (!isWeekStartDate(effectiveWeekStart)) {
+    throw new Error(
+      'Начало недели должно быть понедельником в формате ГГГГ-ММ-ДД'
+    )
+  }
 }
 
 function requireValidLimit(amount: number): void {
@@ -177,10 +191,7 @@ export async function createSharedBudget(
   }
   const name = requireValidBudgetName(input.name)
   requireValidLimit(input.initialWeeklyLimit)
-
-  if (!input.effectiveWeekStart) {
-    throw new Error('Effective week start is required')
-  }
+  requireWeekStart(input.effectiveWeekStart)
 
   const sharedBudgetId = crypto.randomUUID()
   const personalCategories = await db
@@ -286,11 +297,8 @@ export async function setSharedWeeklyLimitForWeek(
   if (isUnsavedRecordId(sharedBudgetId)) return
   const amount = normalizeMoneyAmount(rawAmount)
   requireValidLimit(amount)
+  requireWeekStart(effectiveWeekStart)
   await requireActiveMembership(sharedBudgetId, userId)
-
-  if (!effectiveWeekStart) {
-    throw new Error('Effective week start is required')
-  }
 
   await db
     .insert(sharedBudgetWeeklyLimits)

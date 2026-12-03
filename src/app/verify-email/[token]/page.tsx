@@ -29,6 +29,12 @@ const STATUS_COPY: Record<
     actionHref: '/',
     actionLabel: 'Вернуться в приложение',
   },
+  superseded: {
+    title: 'Ссылка устарела',
+    description: 'Откройте самое свежее письмо.',
+    actionHref: '/',
+    actionLabel: 'Вернуться в приложение',
+  },
   used: {
     title: 'Ссылка уже использована',
     description: 'Этот email уже был подтверждён по этой ссылке.',

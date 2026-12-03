@@ -83,4 +83,53 @@ describe('Resend account email webhook route', () => {
 
     expect(response.status).toBe(400)
   })
+
+  it('answers 500 and logs when the webhook secret is not configured', async () => {
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined)
+    const error = new AccountEmailWebhookError(
+      'configuration_error',
+      'RESEND_WEBHOOK_SECRET is required to verify Resend webhooks'
+    )
+    mockProcessResendAccountEmailWebhook.mockRejectedValueOnce(error)
+
+    try {
+      const response = await POST({
+        text: async () => '{"type":"email.delivered"}',
+        headers: new Headers(),
+      } as Request)
+
+      expect(response.status).toBe(500)
+      expect(consoleError).toHaveBeenCalledWith(
+        expect.stringContaining('misconfigured'),
+        error
+      )
+    } finally {
+      consoleError.mockRestore()
+    }
+  })
+
+  it('answers 500 and logs when processing fails unexpectedly', async () => {
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined)
+    const error = new Error('database unavailable')
+    mockProcessResendAccountEmailWebhook.mockRejectedValueOnce(error)
+
+    try {
+      const response = await POST({
+        text: async () => '{"type":"email.delivered"}',
+        headers: new Headers(),
+      } as Request)
+
+      expect(response.status).toBe(500)
+      expect(consoleError).toHaveBeenCalledWith(
+        'Resend account email webhook failed',
+        error
+      )
+    } finally {
+      consoleError.mockRestore()
+    }
+  })
 })

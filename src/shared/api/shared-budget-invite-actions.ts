@@ -105,6 +105,20 @@ async function isBudgetMember(
   return Boolean(membership)
 }
 
+async function usedOrAlreadyJoined(
+  invite: { sharedBudgetId: string; sharedBudgetName: string },
+  userId: string
+): Promise<SharedBudgetInvitePreview> {
+  if (await isBudgetMember(invite.sharedBudgetId, userId)) {
+    return {
+      status: 'duplicate-member',
+      sharedBudgetName: invite.sharedBudgetName,
+    }
+  }
+
+  return { status: 'used', sharedBudgetName: invite.sharedBudgetName }
+}
+
 export async function createSharedBudgetInvite(
   sharedBudgetId: string
 ): Promise<SharedBudgetInviteResult> {
@@ -161,8 +175,15 @@ export async function getSharedBudgetInvitePreview(
     return { status: 'invalid' }
   }
 
+  const session = await auth()
+  const userId = session?.user?.id
+
   if (invite.acceptedAt) {
-    return { status: 'used', sharedBudgetName: invite.sharedBudgetName }
+    // The member who opens the link again has joined already: tell them so
+    // instead of calling the link used.
+    return userId
+      ? usedOrAlreadyJoined(invite, userId)
+      : { status: 'used', sharedBudgetName: invite.sharedBudgetName }
   }
 
   if (invite.expiresAt.getTime() <= Date.now()) {
@@ -172,9 +193,6 @@ export async function getSharedBudgetInvitePreview(
   if (invite.archivedAt) {
     return { status: 'archived', sharedBudgetName: invite.sharedBudgetName }
   }
-
-  const session = await auth()
-  const userId = session?.user?.id
 
   if (userId && (await isBudgetMember(invite.sharedBudgetId, userId))) {
     return {
@@ -197,7 +215,7 @@ export async function acceptSharedBudgetInvite(
   }
 
   if (invite.acceptedAt) {
-    return { status: 'used', sharedBudgetName: invite.sharedBudgetName }
+    return usedOrAlreadyJoined(invite, userId)
   }
 
   if (invite.expiresAt.getTime() <= Date.now()) {
@@ -245,7 +263,8 @@ export async function acceptSharedBudgetInvite(
   })
 
   if (!accepted) {
-    return { status: 'used', sharedBudgetName: invite.sharedBudgetName }
+    // A parallel accept took the invite first; it may have been this user.
+    return usedOrAlreadyJoined(invite, userId)
   }
 
   return { status: 'accepted', sharedBudgetName: invite.sharedBudgetName }
