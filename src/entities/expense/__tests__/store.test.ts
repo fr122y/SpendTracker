@@ -100,4 +100,30 @@ describe('useExpenseStore', () => {
       expect(result.current.expenses).toHaveLength(0)
     })
   })
+
+  it('reports a failed add as false and keeps the list unchanged', async () => {
+    const { addExpense } = jest.requireMock('@/shared/api') as {
+      addExpense: jest.Mock
+    }
+    addExpense.mockRejectedValueOnce(new Error('add failed'))
+    const { result } = renderHook(() => useExpenseStore(), {
+      wrapper: createWrapper(),
+    })
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+    let added: boolean | undefined
+    await act(async () => {
+      added = await result.current.addExpense({
+        id: 'local-id',
+        description: 'Обед',
+        amount: 500,
+        date: '2024-01-15',
+        category: 'Еда',
+        emoji: '🍔',
+      })
+    })
+
+    expect(added).toBe(false)
+    await waitFor(() => expect(result.current.expenses).toEqual([]))
+  })
 })

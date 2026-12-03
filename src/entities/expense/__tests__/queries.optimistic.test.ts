@@ -143,6 +143,37 @@ describe('expense optimistic mutations', () => {
     })
   })
 
+  it('rolls back a failed add and shows one toast', async () => {
+    shouldRejectAdd = true
+
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+
+    queryClient.setQueryData(['expenses'], initialExpenses)
+
+    const { result } = renderHook(() => useAddExpense(), {
+      wrapper: createWrapper(queryClient),
+    })
+
+    act(() => {
+      result.current.mutate({
+        description: 'Кофе',
+        amount: 250,
+        date: '2026-03-21',
+        category: 'Еда',
+        emoji: '☕',
+      })
+    })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(queryClient.getQueryData(['expenses'])).toEqual(initialExpenses)
+    expect(showMutationRollbackToast).toHaveBeenCalledTimes(1)
+  })
+
   it('rolls back update on error and shows toast', async () => {
     shouldRejectUpdate = true
 

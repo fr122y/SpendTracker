@@ -2,11 +2,17 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 
+import {
+  archivePocket as archivePocketAction,
+  renamePocket as renamePocketAction,
+} from '@/shared/api'
 import { showMutationRollbackToast } from '@/shared/lib'
 
 import {
   PocketNameConflictError,
+  useArchivePocket,
   useCreatePocket,
+  useRenamePocket,
   useRestorePocket,
   useSetPocketMonthBudget,
 } from '../model/queries'
@@ -217,5 +223,74 @@ describe('pocket optimistic mutations', () => {
       expect(queryClient.getQueryData(['pockets'])).toEqual(initialPockets)
     )
     expect(showMutationRollbackToast).not.toHaveBeenCalled()
+  })
+
+  it('rolls back a rename name conflict without the generic toast', async () => {
+    ;(renamePocketAction as jest.Mock).mockResolvedValueOnce({
+      status: 'name_conflict',
+      conflictingName: 'дом',
+    })
+    const initialPockets: Pocket[] = [
+      {
+        id: 'pocket-1',
+        name: 'Квартира',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+      { id: 'pocket-2', name: 'дом', createdAt: '2026-02-01T00:00:00.000Z' },
+    ]
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    queryClient.setQueryData(['pockets'], initialPockets)
+
+    const { result } = renderHook(() => useRenamePocket(), {
+      wrapper: createWrapper(queryClient),
+    })
+
+    let caught: unknown
+    await act(async () => {
+      try {
+        await result.current.mutateAsync({ id: 'pocket-1', name: ' Дом ' })
+      } catch (error) {
+        caught = error
+      }
+    })
+
+    expect(caught).toBeInstanceOf(PocketNameConflictError)
+    await waitFor(() =>
+      expect(queryClient.getQueryData(['pockets'])).toEqual(initialPockets)
+    )
+    expect(showMutationRollbackToast).not.toHaveBeenCalled()
+  })
+
+  it('rolls back a failed archive and shows one toast', async () => {
+    ;(archivePocketAction as jest.Mock).mockRejectedValueOnce(
+      new Error('archive failed')
+    )
+    const initialPockets: Pocket[] = [
+      { id: 'pocket-1', name: 'Отпуск', createdAt: '2026-01-01T00:00:00.000Z' },
+    ]
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    queryClient.setQueryData(['pockets'], initialPockets)
+
+    const { result } = renderHook(() => useArchivePocket(), {
+      wrapper: createWrapper(queryClient),
+    })
+
+    act(() => {
+      result.current.mutate({ id: 'pocket-1' })
+    })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(queryClient.getQueryData(['pockets'])).toEqual(initialPockets)
+    expect(showMutationRollbackToast).toHaveBeenCalledTimes(1)
   })
 })

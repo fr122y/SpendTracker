@@ -469,6 +469,18 @@ describe('DashboardGrid', () => {
       expect(mockMoveWidget).not.toHaveBeenCalled()
     })
 
+    it('leaves the layout unchanged when a widget is dropped on its own place', () => {
+      render(<DashboardGrid />)
+
+      const card = widgetCard('Calendar Widget')
+      fireEvent.dragStart(card, { dataTransfer: dataTransfer() })
+      fireEvent.dragOver(card, { dataTransfer: dataTransfer() })
+      fireEvent.drop(card, { dataTransfer: dataTransfer() })
+
+      expect(mockMoveWidgetInColumn).not.toHaveBeenCalled()
+      expect(mockMoveWidget).not.toHaveBeenCalled()
+    })
+
     it('passes the divider drag distance to the column pair resize', () => {
       render(<DashboardGrid />)
 

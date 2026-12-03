@@ -248,6 +248,39 @@ describe('registerUser', () => {
     expect(mockTransaction).toHaveBeenCalledTimes(3)
   })
 
+  it('keeps the account and logs when the verification email cannot be queued', async () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation()
+    const failure = new Error('token insert failed')
+    // First transaction creates the user; the second queues the email.
+    mockTransaction
+      .mockImplementationOnce(async (callback: (tx: unknown) => void) => {
+        await callback({ insert: mockInsert, update: mockUpdate })
+      })
+      .mockRejectedValueOnce(failure)
+
+    try {
+      await expect(
+        registerUser({
+          name: 'Тест',
+          email: 'test@example.com',
+          password: 'password123',
+        })
+      ).resolves.toEqual({ success: true })
+
+      expect(mockTransaction).toHaveBeenCalledTimes(2)
+      expect(consoleError).toHaveBeenCalledWith(
+        'Email verification request failed',
+        failure
+      )
+      expect(consoleError).not.toHaveBeenCalledWith(
+        'Registration failed',
+        expect.anything()
+      )
+    } finally {
+      consoleError.mockRestore()
+    }
+  })
+
   it('normalizes email to lowercase', async () => {
     await registerUser({
       name: 'Тест',

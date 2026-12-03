@@ -176,149 +176,14 @@ jest.mock('@/shared/lib', () => ({
     .isValidWeeklyLimitAmount,
   parseAmountInput: jest.requireActual('@/shared/lib/money-amount')
     .parseAmountInput,
-  getWeeklyBudgetCoverage: jest.fn((expenses, date, weeklyLimit) => {
-    // For Jan 21, 2026 (Tuesday), week is Jan 20 - Jan 26
-    const weekExpenses = expenses.filter(
-      (e: {
-        date: string
-        projectId?: string
-        pocketId?: string
-        operationType?: string
-      }) =>
-        e.date >= '2026-01-20' &&
-        e.date <= '2026-01-26' &&
-        !e.projectId &&
-        !e.pocketId &&
-        (e.operationType ?? 'expense') === 'expense'
-    )
-    const personalSpent = weekExpenses.reduce(
-      (sum: number, e: { amount: number }) => sum + e.amount,
-      0
-    )
-    const withdrawals = expenses.filter(
-      (e: { date: string; operationType?: string; projectId?: string }) =>
-        e.date >= '2026-01-20' &&
-        e.date <= '2026-01-26' &&
-        e.projectId &&
-        e.operationType === 'project_withdrawal'
-    )
-    const returned = expenses
-      .filter(
-        (e: { date: string; operationType?: string; projectId?: string }) =>
-          e.date >= '2026-01-20' &&
-          e.date <= '2026-01-26' &&
-          e.projectId &&
-          e.operationType === 'project_return'
-      )
-      .reduce((sum: number, e: { amount: number }) => sum + e.amount, 0)
-    const withdrawn = withdrawals.reduce(
-      (sum: number, e: { amount: number }) => sum + e.amount,
-      0
-    )
-    const projectTopUp = Math.max(withdrawn - returned, 0)
-    const pocketTransfers = expenses.filter(
-      (e: { date: string; pocketId?: string; operationType?: string }) =>
-        e.date >= '2026-01-20' &&
-        e.date <= '2026-01-26' &&
-        e.pocketId &&
-        e.operationType === 'pocket_transfer'
-    )
-    const pocketTopUp = pocketTransfers.reduce(
-      (sum: number, e: { amount: number }) => sum + e.amount,
-      0
-    )
-    const overPersonalLimit = Math.max(personalSpent - weeklyLimit, 0)
-    const projectCovered = Math.min(overPersonalLimit, projectTopUp)
-    const pocketCovered = Math.min(
-      Math.max(overPersonalLimit - projectCovered, 0),
-      pocketTopUp
-    )
-
-    return {
-      personalSpent,
-      weeklyLimit,
-      projectTopUp,
-      pocketTopUp,
-      personalCovered: Math.min(personalSpent, weeklyLimit),
-      projectCovered,
-      pocketCovered,
-      uncovered: Math.max(
-        personalSpent - weeklyLimit - projectTopUp - pocketTopUp,
-        0
-      ),
-      totalAvailable: weeklyLimit + projectTopUp + pocketTopUp,
-      start: '2026-01-20',
-      end: '2026-01-26',
-      projectSegments:
-        projectTopUp > 0
-          ? [
-              {
-                projectId: 'project-1',
-                available: projectTopUp,
-                covered: projectCovered,
-                withdrawn,
-                returned,
-              },
-            ]
-          : [],
-      pocketSegments:
-        pocketTopUp > 0
-          ? [
-              {
-                pocketId: 'pocket-1',
-                available: pocketTopUp,
-                covered: pocketCovered,
-                transferred: pocketTopUp,
-              },
-            ]
-          : [],
-    }
-  }),
-  getSharedWeeklyBudgetCoverage: jest.fn(
-    (expenses, sharedBudgetId, date, weeklyLimit) => {
-      const weekExpenses = expenses.filter(
-        (e: {
-          date: string
-          sharedBudgetId?: string
-          operationType?: string
-        }) =>
-          e.date >= '2026-01-20' &&
-          e.date <= '2026-01-26' &&
-          e.sharedBudgetId === sharedBudgetId &&
-          (e.operationType ?? 'expense') === 'expense'
-      )
-      const personalSpent = weekExpenses.reduce(
-        (sum: number, e: { amount: number }) => sum + e.amount,
-        0
-      )
-
-      return {
-        personalSpent,
-        weeklyLimit,
-        projectTopUp: 0,
-        pocketTopUp: 0,
-        personalCovered: Math.min(personalSpent, weeklyLimit),
-        projectCovered: 0,
-        pocketCovered: 0,
-        uncovered: Math.max(personalSpent - weeklyLimit, 0),
-        totalAvailable: weeklyLimit,
-        start: '2026-01-20',
-        end: '2026-01-26',
-        projectSegments: [],
-        pocketSegments: [],
-      }
-    }
-  ),
-  getWeekBoundaries: jest.fn(() => ({
-    start: '2026-01-20',
-    end: '2026-01-26',
-  })),
-  cn: jest.fn((...args: unknown[]) => {
-    return args
-      .flat()
-      .filter((x) => typeof x === 'string')
-      .join(' ')
-  }),
+  getWeeklyBudgetCoverage: jest.requireActual('@/shared/lib/finance-selectors')
+    .getWeeklyBudgetCoverage,
+  getSharedWeeklyBudgetCoverage: jest.requireActual(
+    '@/shared/lib/finance-selectors'
+  ).getSharedWeeklyBudgetCoverage,
+  getWeekBoundaries: jest.requireActual('@/shared/lib/finance-selectors')
+    .getWeekBoundaries,
+  cn: jest.requireActual('@/shared/lib/cn').cn,
 }))
 
 describe('WeeklyBudget', () => {
@@ -389,9 +254,9 @@ describe('WeeklyBudget', () => {
     it('renders week date range', () => {
       render(<WeeklyBudget />)
 
-      // Week dates: Jan 20 - Jan 26
-      expect(screen.getByText(/20 янв/)).toBeInTheDocument()
-      expect(screen.getByText(/26 янв/)).toBeInTheDocument()
+      // Week dates: Mon Jan 19 - Sun Jan 25
+      expect(screen.getByText(/19 янв/)).toBeInTheDocument()
+      expect(screen.getByText(/25 янв/)).toBeInTheDocument()
     })
 
     it('renders progress bar', () => {
@@ -765,7 +630,7 @@ describe('WeeklyBudget', () => {
               joinedAt: '2026-01-02T00:00:00.000Z',
             },
           ],
-          weeklyLimits: [{ effectiveWeekStart: '2026-01-20', amount: 8000 }],
+          weeklyLimits: [{ effectiveWeekStart: '2026-01-19', amount: 8000 }],
         },
       ]
       mockExpenses = [
@@ -810,7 +675,7 @@ describe('WeeklyBudget', () => {
         {
           name: 'Семья',
           initialWeeklyLimit: 8000,
-          effectiveWeekStart: '2026-01-20',
+          effectiveWeekStart: '2026-01-19',
         },
         expect.any(Object)
       )
@@ -870,7 +735,7 @@ describe('WeeklyBudget', () => {
           role: 'member',
           isActive: false,
           members: [],
-          weeklyLimits: [{ effectiveWeekStart: '2026-01-20', amount: 12000 }],
+          weeklyLimits: [{ effectiveWeekStart: '2026-01-19', amount: 12000 }],
         },
       ]
 
@@ -892,7 +757,7 @@ describe('WeeklyBudget', () => {
 
       expect(mockSetSharedWeeklyLimit).toHaveBeenCalledWith({
         sharedBudgetId: 'shared-1',
-        effectiveWeekStart: '2026-01-20',
+        effectiveWeekStart: '2026-01-19',
         amount: 9000,
       })
     })
@@ -927,7 +792,7 @@ describe('WeeklyBudget', () => {
       mockSharedBudgets = [
         {
           ...mockSharedBudgets[0],
-          weeklyLimits: [{ effectiveWeekStart: '2026-01-20', amount: 9000 }],
+          weeklyLimits: [{ effectiveWeekStart: '2026-01-19', amount: 9000 }],
         },
       ]
       rerender(<WeeklyBudget />)
@@ -1056,7 +921,7 @@ describe('WeeklyBudget', () => {
           role: 'owner',
           isActive: false,
           members: [],
-          weeklyLimits: [{ effectiveWeekStart: '2026-01-20', amount: 12000 }],
+          weeklyLimits: [{ effectiveWeekStart: '2026-01-19', amount: 12000 }],
         },
       ]
 
@@ -1072,15 +937,15 @@ describe('WeeklyBudget', () => {
     it('formats week start date correctly', () => {
       render(<WeeklyBudget />)
 
-      // Should show "20 янв" for Jan 20
-      expect(screen.getByText(/20 янв/)).toBeInTheDocument()
+      // Should show "19 янв" for Monday Jan 19
+      expect(screen.getByText(/19 янв/)).toBeInTheDocument()
     })
 
     it('formats week end date correctly', () => {
       render(<WeeklyBudget />)
 
-      // Should show "26 янв" for Jan 26
-      expect(screen.getByText(/26 янв/)).toBeInTheDocument()
+      // Should show "25 янв" for Sunday Jan 25
+      expect(screen.getByText(/25 янв/)).toBeInTheDocument()
     })
 
     it('uses Russian month abbreviations', () => {
@@ -1169,7 +1034,7 @@ describe('WeeklyBudget', () => {
       render(<WeeklyBudget />)
 
       // Week calculation should be based on Jan 21, 2026
-      expect(screen.getByText(/20 янв/)).toBeInTheDocument()
+      expect(screen.getByText(/19 янв/)).toBeInTheDocument()
     })
 
     it('calls setWeeklyLimitForDate from settings store', () => {

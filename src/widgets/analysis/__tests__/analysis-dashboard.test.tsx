@@ -5,7 +5,6 @@ import { getFallbackCategoryColor } from '@/shared/lib/category-color'
 
 import { AnalysisDashboard } from '../ui/analysis-dashboard'
 
-import type { CategoryStat } from '@/shared/lib'
 import type { Expense } from '@/shared/types'
 
 // Mock data
@@ -116,112 +115,11 @@ jest.mock('@/shared/lib', () => ({
   formatAmountInput: jest.requireActual('@/shared/lib/money-amount')
     .formatAmountInput,
   ...jest.requireActual('@/shared/lib/category-color'),
-  getMonthlyExpenses: jest.fn(
-    (
-      expenses: Expense[],
-      date: Date,
-      scope: 'all' | 'personal' | 'shared' = 'all'
-    ) => {
-      const year = date.getFullYear()
-      const month = date.getMonth()
-
-      return expenses.filter((expense) => {
-        const expenseDate = new Date(expense.date)
-        return (
-          (expense.operationType ?? 'expense') === 'expense' &&
-          (scope === 'all' ||
-            (scope === 'personal' && !expense.sharedBudgetId) ||
-            (scope === 'shared' && expense.sharedBudgetId)) &&
-          expenseDate.getFullYear() === year &&
-          expenseDate.getMonth() === month
-        )
-      })
-    }
-  ),
-  getCategoryStats: jest.fn(
-    (
-      expenses: Expense[],
-      date: Date,
-      scope: 'all' | 'personal' | 'shared' = 'all'
-    ): CategoryStat[] => {
-      const year = date.getFullYear()
-      const month = date.getMonth()
-
-      // Filter expenses for the month
-      const monthlyExpenses = expenses.filter((expense) => {
-        const expenseDate = new Date(expense.date)
-        return (
-          (expense.operationType ?? 'expense') === 'expense' &&
-          (scope === 'all' ||
-            (scope === 'personal' && !expense.sharedBudgetId) ||
-            (scope === 'shared' && expense.sharedBudgetId)) &&
-          expenseDate.getFullYear() === year &&
-          expenseDate.getMonth() === month
-        )
-      })
-
-      if (monthlyExpenses.length === 0) return []
-
-      // Calculate total
-      const total = monthlyExpenses.reduce((sum, e) => sum + e.amount, 0)
-
-      // Group by category and calculate percentages
-      const categoryMap = new Map<
-        string,
-        {
-          value: number
-          personalValue: number
-          sharedValue: number
-          projectValue: number
-          emoji: string
-        }
-      >()
-      for (const expense of monthlyExpenses) {
-        const existing = categoryMap.get(expense.category)
-        const sharedValue = expense.sharedBudgetId ? expense.amount : 0
-        const projectValue =
-          !expense.sharedBudgetId && expense.projectId ? expense.amount : 0
-        const personalValue =
-          !expense.sharedBudgetId && !expense.projectId ? expense.amount : 0
-
-        if (existing) {
-          existing.value += expense.amount
-          existing.personalValue += personalValue
-          existing.sharedValue += sharedValue
-          existing.projectValue += projectValue
-        } else {
-          categoryMap.set(expense.category, {
-            value: expense.amount,
-            personalValue,
-            sharedValue,
-            projectValue,
-            emoji: expense.emoji,
-          })
-        }
-      }
-
-      // Convert to stats and sort by value descending
-      const stats: CategoryStat[] = Array.from(categoryMap.entries()).map(
-        ([name, data]) => ({
-          name,
-          value: data.value,
-          personalValue: data.personalValue,
-          sharedValue: data.sharedValue,
-          projectValue: data.projectValue,
-          emoji: data.emoji,
-          percent: total > 0 ? (data.value / total) * 100 : 0,
-        })
-      )
-
-      return stats.sort((a, b) => b.value - a.value)
-    }
-  ),
-  cn: jest.fn((...args: unknown[]) => {
-    return args
-      .flat()
-      .filter((x) => typeof x === 'string')
-      .join(' ')
-  }),
+  getMonthlyExpenses: jest.requireActual('@/shared/lib/finance-selectors')
+    .getMonthlyExpenses,
+  getCategoryStats: jest.requireActual('@/shared/lib/finance-selectors')
+    .getCategoryStats,
+  cn: jest.requireActual('@/shared/lib/cn').cn,
 }))
 
 // Mock EmptyState component

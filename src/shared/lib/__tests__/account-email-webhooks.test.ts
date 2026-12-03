@@ -352,6 +352,54 @@ describe('account email webhooks', () => {
     expect(mockInsertValues).not.toHaveBeenCalled()
     expect(mockUpdateSet).not.toHaveBeenCalled()
   })
+
+  it.each([undefined, '   '])(
+    'reports a configuration error when the webhook secret is %p',
+    async (secret) => {
+      if (secret === undefined) {
+        delete process.env.RESEND_WEBHOOK_SECRET
+      } else {
+        process.env.RESEND_WEBHOOK_SECRET = secret
+      }
+
+      await expect(
+        processResendAccountEmailWebhook({
+          payload: '{"type":"email.delivered"}',
+          headers,
+          now,
+        })
+      ).rejects.toMatchObject({
+        name: 'AccountEmailWebhookError',
+        code: 'configuration_error',
+      })
+
+      expect(mockVerify).not.toHaveBeenCalled()
+      expect(mockTransaction).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(['svix-id', 'svix-timestamp', 'svix-signature'])(
+    'rejects a webhook without the %s header as a signature error',
+    async (missing) => {
+      const incomplete = new Headers(headers)
+      incomplete.delete(missing)
+
+      await expect(
+        processResendAccountEmailWebhook({
+          payload: '{"type":"email.delivered"}',
+          headers: incomplete,
+          now,
+        })
+      ).rejects.toMatchObject({
+        name: 'AccountEmailWebhookError',
+        code: 'signature_error',
+      })
+
+      expect(mockVerify).not.toHaveBeenCalled()
+      expect(mockTransaction).not.toHaveBeenCalled()
+    }
+  )
+
   it('applies the event row, message status and suppression in one transaction', async () => {
     mockVerify.mockReturnValueOnce({
       ...deliveredEvent,

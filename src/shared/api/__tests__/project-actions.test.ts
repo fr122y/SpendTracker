@@ -12,6 +12,8 @@ jest.mock('@/shared/db', () => {
   // Every transaction step is recorded in order, so a test can check that
   // the project row is locked before the project's expenses are deleted.
   const steps: string[] = []
+  // The where condition of every transaction step, keyed by the step name.
+  const wheres: Record<string, unknown> = {}
   const lockFor = jest.fn(async (strength: string) => {
     steps.push(`lock project for ${strength}`)
     return [{ id: 'project-1' }]
@@ -19,23 +21,31 @@ jest.mock('@/shared/db', () => {
   const tx = {
     select: jest.fn(() => ({
       from: jest.fn(() => ({
-        where: jest.fn(() => ({ for: lockFor })),
+        where: jest.fn((condition: unknown) => {
+          wheres['lock projects'] = condition
+          return { for: lockFor }
+        }),
       })),
     })),
     delete: jest.fn((table: { table: string }) => ({
-      where: jest.fn(async () => {
+      where: jest.fn(async (condition: unknown) => {
+        wheres[`delete ${table.table}`] = condition
         steps.push(`delete ${table.table}`)
       }),
     })),
   }
   return {
-    __mocks: { insertValues, lockFor, steps },
+    __mocks: { insertValues, lockFor, steps, wheres },
     db: {
       insert: jest.fn(() => ({ values: insertValues })),
       transaction: jest.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
     },
-    expenses: { table: 'expenses', projectId: 'expense.projectId' },
-    projects: { table: 'projects', id: 'project.id' },
+    expenses: {
+      table: 'expenses',
+      projectId: 'expense.projectId',
+      userId: 'expense.userId',
+    },
+    projects: { table: 'projects', id: 'project.id', userId: 'project.userId' },
   }
 })
 
@@ -44,7 +54,13 @@ import { auth } from '@/shared/auth'
 import { addProject, deleteProject } from '../project-actions'
 
 const dbModule = jest.requireMock('@/shared/db') as {
-  __mocks: { insertValues: jest.Mock; lockFor: jest.Mock; steps: string[] }
+  __mocks: {
+    insertValues: jest.Mock
+    lockFor: jest.Mock
+    steps: string[]
+    wheres: Record<string, unknown>
+  }
+  db: { transaction: jest.Mock }
 }
 
 describe('addProject budget validation', () => {
@@ -123,6 +139,9 @@ describe('deleteProject', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     dbModule.__mocks.steps.length = 0
+    for (const key of Object.keys(dbModule.__mocks.wheres)) {
+      delete dbModule.__mocks.wheres[key]
+    }
     ;(auth as jest.Mock).mockResolvedValue({ user: { id: 'user-1' } })
   })
 
@@ -141,6 +160,32 @@ describe('deleteProject', () => {
 
     await deleteProject('project-1')
 
+    expect(dbModule.__mocks.steps).toEqual([])
+  })
+
+  it('limits the lock and both deletes to rows of the signed-in user', async () => {
+    await deleteProject('project-1')
+
+    expect(dbModule.__mocks.wheres).toEqual({
+      'lock projects': [
+        ['project.id', 'project-1'],
+        ['project.userId', 'user-1'],
+      ],
+      'delete expenses': [
+        ['expense.projectId', 'project-1'],
+        ['expense.userId', 'user-1'],
+      ],
+      'delete projects': [
+        ['project.id', 'project-1'],
+        ['project.userId', 'user-1'],
+      ],
+    })
+  })
+
+  it('opens no transaction for a project that is not saved yet', async () => {
+    await deleteProject('temp-project-1')
+
+    expect(dbModule.db.transaction).not.toHaveBeenCalled()
     expect(dbModule.__mocks.steps).toEqual([])
   })
 })
