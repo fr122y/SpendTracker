@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import {
   BarChart,
   Bar,
@@ -86,6 +86,8 @@ function CustomTooltip({ active, payload, scope }: CustomTooltipProps) {
 
 export function DailySpendingChart() {
   const [scope, setScope] = useState<ExpenseScope>('all')
+  // Day under the tooltip cursor, moved by the pointer or the arrow keys.
+  const activeDayRef = useRef<number | null>(null)
   const { selectedDate, setSelectedDate } = useSessionStore()
   const { expenses, isLoading, isError } = useExpenseStore((state) => ({
     expenses: state.expenses,
@@ -125,6 +127,14 @@ export function DailySpendingChart() {
 
   const handleBarClick = (data: DailyData) => {
     setSelectedDate(data.date)
+  }
+
+  const handleChartKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Enter') return
+    const entry = data.find((item) => item.day === activeDayRef.current)
+    if (!entry) return
+    event.preventDefault()
+    handleBarClick(entry)
   }
 
   return (
@@ -170,11 +180,16 @@ export function DailySpendingChart() {
         </span>
       </div>
 
-      <div className="flex flex-wrap gap-2" aria-label="Фильтр динамики">
+      <div
+        role="group"
+        className="flex flex-wrap gap-2"
+        aria-label="Фильтр динамики"
+      >
         {SCOPE_OPTIONS.map((option) => (
           <Button
             key={option.value}
             type="button"
+            aria-pressed={scope === option.value}
             variant={scope === option.value ? 'primary' : 'ghost'}
             onClick={() => setScope(option.value)}
             className="px-3 py-1 text-xs wide:min-h-9"
@@ -186,11 +201,23 @@ export function DailySpendingChart() {
 
       {/* Chart */}
       <div>
-        <div className="h-52 sm:h-64">
+        {/* Enter bubbles up from the chart surface, which owns the arrow keys. */}
+        <div className="h-52 sm:h-64" onKeyDown={handleChartKeyDown}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               data={data}
               margin={{ top: 10, right: 10, left: 10, bottom: 8 }}
+              accessibilityLayer
+              title="График расходов по дням"
+              desc="Стрелки влево и вправо переходят по дням, Enter выбирает день"
+              onMouseMove={(state) => {
+                const day = Number(state?.activeLabel)
+                activeDayRef.current =
+                  state?.isTooltipActive && Number.isFinite(day) ? day : null
+              }}
+              onMouseLeave={() => {
+                activeDayRef.current = null
+              }}
             >
               <XAxis
                 type="number"

@@ -19,6 +19,7 @@ import {
   useBackDismiss,
   formatAmountInput,
 } from '@/shared/lib'
+import { useFocusTrap } from '@/shared/lib/hooks/use-focus-trap'
 import { Button, Input, MathInput, Select } from '@/shared/ui'
 
 import { buildExpensePatch, getExpenseEditRules } from '../model/edit-rules'
@@ -39,6 +40,9 @@ export function ExpenseEditDialog({
   const titleId = useId()
   // Browser Back closes the dialog instead of leaving the page.
   useBackDismiss(true, onClose)
+  const dialogRef = useRef<HTMLFormElement>(null)
+  // Before the autofocus effect below, so the opener is remembered first.
+  useFocusTrap(dialogRef)
   const descriptionInputRef = useRef<HTMLInputElement>(null)
   const categories = useCategoryStore((state) => state.categories)
   const { data: pockets } = usePockets()
@@ -137,11 +141,13 @@ export function ExpenseEditDialog({
       onClick={handleBackdropClick}
     >
       <form
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         onSubmit={handleSubmit}
-        className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-zinc-700 bg-zinc-900 p-4 shadow-2xl sm:p-6"
+        className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-zinc-700 bg-zinc-900 p-4 shadow-2xl focus:outline-none sm:p-6"
       >
         <h2 id={titleId} className="text-lg font-semibold text-zinc-100">
           Изменить операцию

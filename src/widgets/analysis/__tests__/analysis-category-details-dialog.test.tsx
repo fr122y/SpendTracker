@@ -7,20 +7,36 @@ import type { CategoryStat, ExpenseScope } from '@/shared/lib'
 import type { Expense } from '@/shared/types'
 
 jest.mock('@/features/edit-expense', () => ({
-  ExpenseEditDialog: ({
+  ExpenseEditDialog: function MockExpenseEditDialog({
     expense,
     onClose,
   }: {
     expense: { id: string; description: string }
     onClose: () => void
-  }) => (
-    <div role="dialog" aria-label="Изменить операцию">
-      <span data-testid="editing-expense">{expense.id}</span>
-      <button type="button" onClick={onClose}>
-        Закрыть редактор
-      </button>
-    </div>
-  ),
+  }) {
+    // The real editor keeps focus with the shared trap; the mock does too, so
+    // focus return across the two stacked dialogs is the real behaviour.
+    const { useRef: useMockRef } =
+      jest.requireActual<typeof import('react')>('react')
+    const { useFocusTrap } = jest.requireActual<
+      typeof import('@/shared/lib/hooks/use-focus-trap')
+    >('@/shared/lib/hooks/use-focus-trap')
+    const containerRef = useMockRef<HTMLDivElement>(null)
+    useFocusTrap(containerRef)
+    return (
+      <div
+        ref={containerRef}
+        role="dialog"
+        aria-label="Изменить операцию"
+        tabIndex={-1}
+      >
+        <span data-testid="editing-expense">{expense.id}</span>
+        <button type="button" onClick={onClose}>
+          Закрыть редактор
+        </button>
+      </div>
+    )
+  },
 }))
 
 const SELECTED_DATE = new Date(2026, 0, 15)
@@ -317,5 +333,34 @@ describe('AnalysisCategoryDetailsDialog', () => {
     expect(
       screen.getByTestId('analysis-category-details-dialog')
     ).toBeInTheDocument()
+  })
+
+  it('keeps focus in the details when the edited row leaves the category', () => {
+    const expenses = [
+      expense('tea', 'чай', 100),
+      expense('coffee', 'кофе', 200, '2026-01-16'),
+    ]
+    const { rerender } = render(<DialogHarness expenses={expenses} />)
+    const rowButton = within(
+      screen.getByTestId('category-expense-coffee')
+    ).getByRole('button', { name: 'Изменить операцию' })
+    rowButton.focus()
+    fireEvent.click(rowButton)
+
+    // The save moves the operation to another category, so its row unmounts.
+    rerender(
+      <DialogHarness
+        expenses={[
+          expenses[0],
+          { ...expenses[1], category: 'Транспорт', emoji: '🚌' },
+        ]}
+      />
+    )
+    expect(
+      screen.queryByTestId('category-expense-coffee')
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Закрыть редактор' }))
+
+    expect(screen.getByTestId('analysis-category-details-dialog')).toHaveFocus()
   })
 })

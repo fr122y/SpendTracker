@@ -64,14 +64,24 @@ describe('DashboardHeader', () => {
     render(<DashboardHeader />)
 
     expect(
-      screen.getByRole('button', { name: 'Выбрать месяц' })
+      screen.getByRole('button', { name: /^Выбрать месяц/ })
     ).toHaveTextContent('15 января 2026 г.')
+  })
+
+  it('names the month picker button with the visible date', () => {
+    render(<DashboardHeader />)
+
+    expect(
+      screen.getByRole('button', {
+        name: 'Выбрать месяц, 15 января 2026 г.',
+      })
+    ).toBeInTheDocument()
   })
 
   it('makes the month picker at least 44px tall on phones only', () => {
     render(<DashboardHeader />)
 
-    expect(screen.getByRole('button', { name: 'Выбрать месяц' })).toHaveClass(
+    expect(screen.getByRole('button', { name: /^Выбрать месяц/ })).toHaveClass(
       'min-h-11',
       'wide:min-h-0'
     )
@@ -112,7 +122,7 @@ describe('DashboardHeader', () => {
   it('opens month picker when clicking the selected date', () => {
     render(<DashboardHeader />)
 
-    fireEvent.click(screen.getByLabelText('Выбрать месяц'))
+    fireEvent.click(screen.getByLabelText(/^Выбрать месяц/))
 
     expect(screen.getByTestId('month-picker-modal')).toBeInTheDocument()
   })

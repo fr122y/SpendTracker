@@ -254,4 +254,46 @@ describe('ExpenseEditDialog', () => {
     expect(onClose).toHaveBeenCalled()
     expect(mockMutate).not.toHaveBeenCalled()
   })
+
+  it('keeps Tab and Shift+Tab inside the dialog', () => {
+    render(
+      <>
+        <button type="button">Строка операции</button>
+        <ExpenseEditDialog expense={lunch} onClose={jest.fn()} />
+      </>
+    )
+    const description = screen.getByLabelText('Описание')
+    const cancel = screen.getByRole('button', { name: 'Отмена' })
+    expect(description).toHaveFocus()
+
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
+    expect(cancel).toHaveFocus()
+
+    fireEvent.keyDown(document, { key: 'Tab' })
+    expect(description).toHaveFocus()
+
+    screen.getByRole('button', { name: 'Строка операции' }).focus()
+    fireEvent.keyDown(document, { key: 'Tab' })
+    expect(description).toHaveFocus()
+  })
+
+  it('returns focus to the row that opened it when it closes', () => {
+    function Harness({ open }: { open: boolean }) {
+      return (
+        <>
+          <button type="button">Строка операции</button>
+          {open && <ExpenseEditDialog expense={lunch} onClose={jest.fn()} />}
+        </>
+      )
+    }
+    const { rerender } = render(<Harness open={false} />)
+    const row = screen.getByRole('button', { name: 'Строка операции' })
+    row.focus()
+
+    rerender(<Harness open />)
+    expect(screen.getByLabelText('Описание')).toHaveFocus()
+
+    rerender(<Harness open={false} />)
+    expect(row).toHaveFocus()
+  })
 })

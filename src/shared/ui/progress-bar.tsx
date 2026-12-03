@@ -1,4 +1,4 @@
-import { forwardRef, type HTMLAttributes } from 'react'
+import { forwardRef, useId, type HTMLAttributes } from 'react'
 
 import { cn } from '@/shared/lib'
 
@@ -10,16 +10,41 @@ export interface ProgressBarProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 export const ProgressBar = forwardRef<HTMLDivElement, ProgressBarProps>(
-  ({ className, value, max, label, showPercentage = false, ...props }, ref) => {
+  (
+    {
+      className,
+      value,
+      max,
+      label,
+      showPercentage = false,
+      'aria-label': ariaLabel,
+      'aria-labelledby': ariaLabelledBy,
+      'aria-valuetext': ariaValueText,
+      ...props
+    },
+    ref
+  ) => {
+    const labelId = useId()
     const isOverBudget = value > max
+    // ARIA requires aria-valuenow within [min, max]; the real share goes to
+    // aria-valuetext so an overspend is still announced. The bar does not
+    // know the unit of its values: a caller with money passes aria-valuetext
+    // built with formatMoney.
+    const valueNow = Math.min(Math.max(value, 0), max)
     const percentage = Math.min((value / max) * 100, 100)
     const displayPercentage = Math.round((value / max) * 100)
+    const valueText =
+      ariaValueText ?? (isOverBudget ? `${displayPercentage}%` : undefined)
 
     return (
       <div ref={ref} className={cn('w-full', className)} {...props}>
         {(label || showPercentage) && (
           <div className="flex justify-between items-center mb-1.5">
-            {label && <span className="text-sm text-zinc-400">{label}</span>}
+            {label && (
+              <span id={labelId} className="text-sm text-zinc-400">
+                {label}
+              </span>
+            )}
             {showPercentage && (
               <span
                 className={cn(
@@ -37,9 +62,12 @@ export const ProgressBar = forwardRef<HTMLDivElement, ProgressBarProps>(
         {/* ⚡ Auto-fix: Added shadow-inner to track for depth (Principle: Proximity) */}
         <div
           role="progressbar"
-          aria-valuenow={value}
+          aria-label={ariaLabel}
+          aria-labelledby={ariaLabelledBy ?? (label ? labelId : undefined)}
+          aria-valuenow={valueNow}
           aria-valuemin={0}
           aria-valuemax={max}
+          aria-valuetext={valueText}
           className="h-2.5 bg-zinc-800 shadow-inner shadow-black/30 rounded-full overflow-hidden"
         >
           {/* ⚡ Auto-fix: Added gradient and glow for visual depth (Principle: Proximity) */}
