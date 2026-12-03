@@ -27,6 +27,7 @@ import {
 } from './pocket-helpers'
 import {
   assertProjectCashCovers,
+  assertProjectOwned,
   getProjectCashEffect,
   isProjectCashOperation,
 } from './project-helpers'
@@ -270,6 +271,16 @@ export async function addExpense(input: AddExpenseInput): Promise<Expense> {
         .onConflictDoNothing({ target: expenses.id })
         .returning({ id: expenses.id })
     })
+  } else if (typeof data.projectId === 'string') {
+    const projectId = data.projectId
+    inserted = await db.transaction(async (transaction) => {
+      await assertProjectOwned(transaction, { userId, projectId })
+      return transaction
+        .insert(expenses)
+        .values(values)
+        .onConflictDoNothing({ target: expenses.id })
+        .returning({ id: expenses.id })
+    })
   } else {
     inserted = await db
       .insert(expenses)
@@ -485,6 +496,22 @@ export async function updateExpense(
   const affectsProjectCash =
     isProjectCashOperation(existing.operationType) ||
     isProjectCashOperation(nextOperationType)
+
+  // A plain expense moved to another project: that project must be the
+  // user's and still exist.
+  const linkedProjectId =
+    typeof data.projectId === 'string' && data.projectId !== existing.projectId
+      ? data.projectId
+      : null
+
+  if (!affectsProjectCash && linkedProjectId !== null) {
+    const projectId = linkedProjectId
+    await db.transaction(async (transaction) => {
+      await assertProjectOwned(transaction, { userId, projectId })
+      await transaction.update(expenses).set(patch).where(eq(expenses.id, id))
+    })
+    return
+  }
 
   if (!affectsProjectCash) {
     await db.update(expenses).set(patch).where(eq(expenses.id, id))

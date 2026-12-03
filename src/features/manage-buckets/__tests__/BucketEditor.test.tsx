@@ -22,6 +22,7 @@ const mockUpdateBuckets = jest.fn()
 const mockSetSalary = jest.fn()
 let mockSalary = 0
 let mockBucketsLoading = false
+let mockBucketsError = false
 let mockSettingsLoading = false
 let mockSettingsError = false
 let mockUseUnstableBucketRefs = false
@@ -36,12 +37,14 @@ jest.mock('@/entities/bucket', () => ({
     selector: (state: {
       buckets: typeof mockBuckets
       isLoading: boolean
+      isError: boolean
       updateBuckets: jest.Mock
     }) => unknown
   ) =>
     selector({
       buckets: mockUseUnstableBucketRefs ? [...mockBuckets] : mockBuckets,
       isLoading: mockBucketsLoading,
+      isError: mockBucketsError,
       updateBuckets: mockUpdateBuckets,
     }),
 }))
@@ -87,6 +90,7 @@ describe('BucketEditor', () => {
     mockBuckets = defaultBuckets.map((bucket) => ({ ...bucket }))
     mockSalary = 0
     mockBucketsLoading = false
+    mockBucketsError = false
     mockSettingsLoading = false
     mockSettingsError = false
     mockUseUnstableBucketRefs = false
@@ -544,5 +548,101 @@ describe('BucketEditor', () => {
 
     expect(screen.getByText('Не больше 100 000 000 ₽')).toBeInTheDocument()
     expect(mockUpdateBuckets).not.toHaveBeenCalled()
+  })
+
+  it('shows a load error instead of the buckets and saves nothing when buckets failed to load', () => {
+    mockBucketsError = true
+    mockBuckets = []
+    mockSalary = 100000
+
+    render(<BucketEditor />)
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Не удалось загрузить накопления.'
+    )
+    expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Добавить категорию' })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('Распределено')).not.toBeInTheDocument()
+
+    // Income is a separate setting and stays editable; it saves no buckets.
+    const salaryInput = screen.getByLabelText('Месячный доход')
+    fireEvent.change(salaryInput, { target: { value: '120000' } })
+    fireEvent.blur(salaryInput)
+
+    expect(mockSetSalary).toHaveBeenCalledWith(120000)
+    expect(mockUpdateBuckets).not.toHaveBeenCalled()
+  })
+
+  it('returns a cleared percentage to the saved value on blur and saves nothing', () => {
+    render(<BucketEditor />)
+
+    const savingsInput = screen.getByLabelText('Процент категории Накопления')
+    const savedValue = (savingsInput as HTMLInputElement).value
+    fireEvent.change(savingsInput, { target: { value: '' } })
+    fireEvent.blur(savingsInput)
+
+    expect(savingsInput).toHaveValue(savedValue)
+    expect(mockUpdateBuckets).not.toHaveBeenCalled()
+
+    // The next real edit still saves.
+    fireEvent.change(savingsInput, { target: { value: '25' } })
+    fireEvent.blur(savingsInput)
+    expect(mockUpdateBuckets).toHaveBeenCalledWith([
+      { ...defaultBuckets[0], percentage: 25 },
+      defaultBuckets[1],
+    ])
+  })
+
+  it('returns a cleared bucket amount to the saved value on blur and saves nothing', () => {
+    mockSalary = 100000
+    render(<BucketEditor />)
+
+    const amountInput = screen.getByLabelText('Сумма категории Накопления')
+    expect(amountInput).toHaveValue('20000')
+    fireEvent.change(amountInput, { target: { value: '   ' } })
+    fireEvent.blur(amountInput)
+
+    expect(amountInput).toHaveValue('20000')
+    expect(mockUpdateBuckets).not.toHaveBeenCalled()
+  })
+
+  it('returns a cleared income to the saved value on blur and saves nothing', () => {
+    mockSalary = 100000
+    render(<BucketEditor />)
+
+    const salaryInput = screen.getByLabelText('Месячный доход')
+    expect(salaryInput).toHaveValue('100000')
+    fireEvent.change(salaryInput, { target: { value: '' } })
+    fireEvent.blur(salaryInput)
+
+    expect(salaryInput).toHaveValue('100000')
+    expect(mockSetSalary).not.toHaveBeenCalled()
+  })
+
+  it('restores an erased saved bucket name on blur and saves nothing', () => {
+    render(<BucketEditor />)
+
+    const labelInput = screen.getByDisplayValue('Накопления')
+    fireEvent.change(labelInput, { target: { value: '   ' } })
+    fireEvent.blur(labelInput)
+
+    expect(labelInput).toHaveValue('Накопления')
+    expect(mockUpdateBuckets).not.toHaveBeenCalled()
+  })
+
+  it('limits a bucket name to 100 characters and saves it trimmed', () => {
+    render(<BucketEditor />)
+
+    const labelInput = screen.getByDisplayValue('Накопления')
+    expect(labelInput).toHaveAttribute('maxLength', '100')
+    fireEvent.change(labelInput, { target: { value: '  Подушка  ' } })
+    fireEvent.blur(labelInput)
+
+    expect(mockUpdateBuckets).toHaveBeenCalledWith([
+      { ...defaultBuckets[0], label: 'Подушка' },
+      defaultBuckets[1],
+    ])
   })
 })

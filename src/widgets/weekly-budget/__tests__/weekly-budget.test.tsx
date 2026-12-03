@@ -777,11 +777,47 @@ describe('WeeklyBudget', () => {
       })
       fireEvent.click(screen.getByRole('button', { name: /создать/i }))
 
-      expect(mockCreateSharedBudget).toHaveBeenCalledWith({
-        name: 'Семья',
-        initialWeeklyLimit: 8000,
-        effectiveWeekStart: '2026-01-20',
+      expect(mockCreateSharedBudget).toHaveBeenCalledWith(
+        {
+          name: 'Семья',
+          initialWeeklyLimit: 8000,
+          effectiveWeekStart: '2026-01-20',
+        },
+        expect.any(Object)
+      )
+    })
+
+    it('keeps the create form until the shared budget is created', () => {
+      render(<WeeklyBudget />)
+
+      fireEvent.click(screen.getByRole('button', { name: /новый/i }))
+      fireEvent.change(screen.getByLabelText('Название общего бюджета'), {
+        target: { value: 'Семья' },
       })
+      fireEvent.click(screen.getByRole('button', { name: /создать/i }))
+
+      expect(mockCreateSharedBudget).toHaveBeenCalledTimes(1)
+      expect(screen.getByLabelText('Название общего бюджета')).toHaveValue(
+        'Семья'
+      )
+    })
+
+    it('closes and clears the create form after the budget is created', () => {
+      mockCreateSharedBudget.mockImplementationOnce(
+        (_input: unknown, options?: { onSuccess?: () => void }) =>
+          options?.onSuccess?.()
+      )
+      render(<WeeklyBudget />)
+
+      fireEvent.click(screen.getByRole('button', { name: /новый/i }))
+      fireEvent.change(screen.getByLabelText('Название общего бюджета'), {
+        target: { value: 'Семья' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: /создать/i }))
+
+      expect(
+        screen.queryByLabelText('Название общего бюджета')
+      ).not.toBeInTheDocument()
     })
 
     it('can open create form when shared budgets already exist', () => {

@@ -10,6 +10,11 @@ import { PocketOperationForm } from '../ui/pocket-operation-form'
 
 const mockAddExpense = jest.fn().mockResolvedValue(undefined)
 let mockResolveMappings: (() => void) | null = null
+const ALL_CATEGORIES = [
+  { id: 'vacuum', name: 'Техника', emoji: '🧹' },
+  { id: 'other', name: 'Другое', emoji: '📝' },
+]
+let mockCategories = ALL_CATEGORIES
 
 jest.mock('@/entities/keyword-mapping', () => {
   const { useEffect, useState } = jest.requireActual('react')
@@ -67,13 +72,7 @@ jest.mock('@/entities/category', () => {
       selector: (state: {
         categories: { id: string; name: string; emoji: string }[]
       }) => unknown
-    ) =>
-      selector({
-        categories: [
-          { id: 'vacuum', name: 'Техника', emoji: '🧹' },
-          { id: 'other', name: 'Другое', emoji: '📝' },
-        ],
-      }),
+    ) => selector({ categories: mockCategories }),
   }
 })
 
@@ -90,7 +89,10 @@ jest.mock('@/entities/pocket', () =>
 )
 
 // Form drafts outlive a rendered form; start every test with empty ones.
-beforeEach(() => resetFormDrafts())
+beforeEach(() => {
+  resetFormDrafts()
+  mockCategories = ALL_CATEGORIES
+})
 
 describe('PocketOperationForm effect hints', () => {
   it('explains a purchase', () => {
@@ -274,5 +276,104 @@ describe('PocketOperationForm keyword loading', () => {
 
     const [[first], [second]] = mockAddExpense.mock.calls
     expect(second.id).toBe(first.id)
+  })
+})
+
+describe('PocketOperationForm with a deleted category', () => {
+  const date = new Date(2026, 0, 23)
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockResolveMappings = null
+  })
+
+  async function renderPurchaseWithLoadedMappings() {
+    const view = render(
+      <PocketOperationForm
+        pocketId="pocket-1"
+        kind="purchase"
+        selectedDate={date}
+      />
+    )
+    await waitFor(() => expect(mockResolveMappings).toBeInstanceOf(Function))
+    act(() => mockResolveMappings?.())
+    return view
+  }
+
+  function deleteCategory(
+    id: string,
+    rerender: ReturnType<typeof render>['rerender']
+  ) {
+    mockCategories = ALL_CATEGORIES.filter((category) => category.id !== id)
+    rerender(
+      <PocketOperationForm
+        pocketId="pocket-1"
+        kind="purchase"
+        selectedDate={date}
+      />
+    )
+  }
+
+  it('asks for a category again when the suggested one was deleted', async () => {
+    const { rerender } = await renderPurchaseWithLoadedMappings()
+    fireEvent.change(screen.getByLabelText('Комментарий'), {
+      target: { value: 'Пылесос' },
+    })
+    fireEvent.change(screen.getByLabelText('Сумма'), {
+      target: { value: '300' },
+    })
+    await waitFor(() =>
+      expect(screen.getByText('🧹 Техника')).toBeInTheDocument()
+    )
+
+    deleteCategory('vacuum', rerender)
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить покупку' }))
+
+    const select = await screen.findByLabelText('Категория покупки')
+    expect(select).toHaveValue('')
+    expect(screen.queryByText('Категория:')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Добавить покупку' })
+    ).toBeDisabled()
+    expect(mockAddExpense).not.toHaveBeenCalled()
+  })
+
+  it('shows no category and saves nothing when the chosen one was deleted', async () => {
+    const { rerender } = await renderPurchaseWithLoadedMappings()
+    fireEvent.change(screen.getByLabelText('Комментарий'), {
+      target: { value: 'Шкаф' },
+    })
+    fireEvent.change(screen.getByLabelText('Сумма'), {
+      target: { value: '300' },
+    })
+    fireEvent.change(await screen.findByLabelText('Категория покупки'), {
+      target: { value: 'other' },
+    })
+
+    deleteCategory('other', rerender)
+    expect(screen.getByLabelText('Категория покупки')).toHaveValue('')
+
+    fireEvent.submit(
+      screen.getByRole('button', { name: 'Добавить покупку' }).closest('form')!
+    )
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Добавить покупку' })
+      ).toBeDisabled()
+    )
+    expect(screen.getByLabelText('Категория покупки')).toHaveValue('')
+    expect(mockAddExpense).not.toHaveBeenCalled()
+
+    // A fresh choice saves the operation with the existing category.
+    fireEvent.change(screen.getByLabelText('Категория покупки'), {
+      target: { value: 'vacuum' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить покупку' }))
+    await waitFor(() =>
+      expect(mockAddExpense).toHaveBeenCalledWith(
+        expect.objectContaining({ category: 'Техника', amount: 300 })
+      )
+    )
   })
 })

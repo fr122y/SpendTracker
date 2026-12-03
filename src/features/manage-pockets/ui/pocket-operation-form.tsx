@@ -85,10 +85,13 @@ export function PocketOperationForm({
   } = useCategorize()
   const isPurchase = kind === 'purchase'
   const isBusy = addExpense.isPending || isSubmitting || isSavingMapping
+  const selectedCategoryExists = categories.some(
+    (item) => item.id === selectedCategoryId
+  )
   const canSubmit =
     description.trim().length > 0 &&
     numericAmount !== null &&
-    (!isPurchase || !showCategorySelect || Boolean(selectedCategoryId))
+    (!isPurchase || !showCategorySelect || selectedCategoryExists)
 
   const reset = () => {
     setDescription('')
@@ -219,6 +222,12 @@ export function PocketOperationForm({
         )
       : undefined
     if (isPurchase && !selectedCategory) {
+      // The saved category was deleted: ask for a category again.
+      setSuggestedCategoryId(null)
+      setSuggestedCategoryLabel('')
+      setSelectedCategoryId('')
+      setHasManualCategoryOverride(false)
+      setShowCategorySelect(true)
       setIsSubmitting(false)
       return
     }
@@ -318,7 +327,8 @@ export function PocketOperationForm({
             value: item.id,
             label: `${item.emoji} ${item.name}`,
           }))}
-          value={selectedCategoryId}
+          // A deleted category is not shown as the first one in the list.
+          value={selectedCategoryExists ? selectedCategoryId : ''}
           onChange={(event) => {
             setSelectedCategoryId(event.target.value)
             setHasManualCategoryOverride(true)

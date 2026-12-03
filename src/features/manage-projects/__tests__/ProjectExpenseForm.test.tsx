@@ -1,6 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
-import { resetFormDrafts } from '@/shared/lib/hooks/use-form-draft'
+import {
+  PERSISTED_DRAFTS_KEY,
+  persistFormDrafts,
+  resetFormDrafts,
+  restorePersistedFormDrafts,
+} from '@/shared/lib/hooks/use-form-draft'
 
 import { ProjectExpenseForm } from '../ui/project-expense-form'
 
@@ -42,7 +47,35 @@ jest.mock('@/entities/session', () => ({
 }))
 
 // Form drafts outlive a rendered form; start every test with empty ones.
-beforeEach(() => resetFormDrafts())
+beforeEach(() => {
+  resetFormDrafts()
+  window.sessionStorage.clear()
+})
+
+const DRAFT_PREFIX = 'project-expense:project-1'
+
+/** Puts a saved draft into the form, as a restore after sign-in does. */
+function restoreDraft(fields: Record<string, unknown>) {
+  window.sessionStorage.setItem(
+    PERSISTED_DRAFTS_KEY,
+    JSON.stringify(
+      Object.fromEntries(
+        Object.entries(fields).map(([key, value]) => [
+          `${DRAFT_PREFIX}:${key}`,
+          value,
+        ])
+      )
+    )
+  )
+  restorePersistedFormDrafts()
+}
+
+function persistedDraft(): Record<string, unknown> {
+  persistFormDrafts()
+  return JSON.parse(
+    window.sessionStorage.getItem(PERSISTED_DRAFTS_KEY) ?? '{}'
+  ) as Record<string, unknown>
+}
 
 describe('ProjectExpenseForm', () => {
   const projectId = 'project-1'
@@ -213,5 +246,142 @@ describe('ProjectExpenseForm', () => {
         })
       )
     )
+  })
+  it('keeps a rejected operation for the restore after sign-in', async () => {
+    mockAddExpense.mockResolvedValueOnce(false)
+    render(<ProjectExpenseForm projectId={projectId} />)
+
+    fireEvent.change(screen.getByLabelText(/сценарий операции проекта/i), {
+      target: { value: 'project_withdrawal' },
+    })
+    fireEvent.change(screen.getByPlaceholderText(/описание/i), {
+      target: { value: 'наличные' },
+    })
+    fireEvent.change(screen.getByPlaceholderText(/сумма/i), {
+      target: { value: '300' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /добавить/i }))
+
+    await waitFor(() => expect(mockAddExpense).toHaveBeenCalledTimes(1))
+    // The form clears at once for the next entry.
+    expect(screen.getByPlaceholderText(/описание/i)).toHaveValue('')
+    await waitFor(() =>
+      expect(persistedDraft()).toMatchObject({
+        [`${DRAFT_PREFIX}:description`]: 'наличные',
+        [`${DRAFT_PREFIX}:amount`]: '300',
+      })
+    )
+  })
+
+  it('forgets a submitted operation once it is saved', async () => {
+    mockAddExpense.mockResolvedValueOnce(true)
+    render(<ProjectExpenseForm projectId={projectId} />)
+
+    fireEvent.change(screen.getByLabelText(/сценарий операции проекта/i), {
+      target: { value: 'project_withdrawal' },
+    })
+    fireEvent.change(screen.getByPlaceholderText(/описание/i), {
+      target: { value: 'наличные' },
+    })
+    fireEvent.change(screen.getByPlaceholderText(/сумма/i), {
+      target: { value: '300' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /добавить/i }))
+
+    await waitFor(() => expect(mockAddExpense).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(persistedDraft()).toMatchObject({
+        [`${DRAFT_PREFIX}:description`]: '',
+      })
+    )
+  })
+
+  it('asks for a category again when the chosen one was deleted', async () => {
+    restoreDraft({
+      description: 'поездка',
+      amount: '700',
+      showCategorySelect: true,
+      selectedCategoryId: 'deleted-category',
+      hasManualCategoryOverride: true,
+    })
+    render(<ProjectExpenseForm projectId={projectId} />)
+
+    expect(screen.getByLabelText(/категория/i)).toHaveValue('')
+    expect(screen.getByRole('button', { name: /добавить/i })).toBeDisabled()
+    fireEvent.submit(screen.getByRole('button', { name: /добавить/i }))
+    expect(mockAddExpense).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByLabelText(/категория/i), {
+      target: { value: '2' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /добавить/i }))
+
+    await waitFor(() =>
+      expect(mockAddExpense).toHaveBeenCalledWith(
+        expect.objectContaining({ category: 'Транспорт', amount: 700 })
+      )
+    )
+  })
+
+  it('shows the category select when the suggested category was deleted', async () => {
+    restoreDraft({
+      description: 'молоко',
+      amount: '250',
+      suggestedCategoryId: 'deleted-category',
+      suggestedCategoryLabel: '🥛 Молочка',
+      selectedCategoryId: 'deleted-category',
+      showCategorySelect: false,
+    })
+    render(<ProjectExpenseForm projectId={projectId} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /добавить/i }))
+
+    await waitFor(() =>
+      expect(screen.getByLabelText(/категория/i)).toHaveValue('')
+    )
+    expect(screen.queryByText('🥛 Молочка')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /добавить/i })).toBeDisabled()
+    expect(mockAddExpense).not.toHaveBeenCalled()
+    expect(mockSaveMapping).not.toHaveBeenCalled()
+  })
+
+  it('drops a manual category when the scenario changes', async () => {
+    render(<ProjectExpenseForm projectId={projectId} />)
+
+    fireEvent.change(screen.getByPlaceholderText(/описание/i), {
+      target: { value: 'поездка' },
+    })
+    fireEvent.change(screen.getByLabelText(/категория/i), {
+      target: { value: '2' },
+    })
+    fireEvent.change(screen.getByLabelText(/сценарий операции проекта/i), {
+      target: { value: 'project_withdrawal' },
+    })
+    fireEvent.change(screen.getByLabelText(/сценарий операции проекта/i), {
+      target: { value: 'expense' },
+    })
+
+    mockCategorize.mockReturnValue({
+      found: true,
+      categoryId: '1',
+      categoryName: 'Продукты',
+      categoryEmoji: '🛒',
+    })
+    fireEvent.change(screen.getByPlaceholderText(/описание/i), {
+      target: { value: 'молоко' },
+    })
+    expect(screen.getByText('🛒 Продукты')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByPlaceholderText(/сумма/i), {
+      target: { value: '250' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /добавить/i }))
+
+    await waitFor(() =>
+      expect(mockAddExpense).toHaveBeenCalledWith(
+        expect.objectContaining({ category: 'Продукты', description: 'молоко' })
+      )
+    )
+    expect(mockSaveMapping).not.toHaveBeenCalled()
   })
 })

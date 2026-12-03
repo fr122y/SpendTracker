@@ -152,4 +152,23 @@ describe('pocket name forms', () => {
       name: 'ОТПУСК',
     })
   })
+
+  it('closes the form without a request when the name is unchanged', async () => {
+    const onDone = jest.fn()
+    render(
+      <RenamePocketForm
+        pocketId="pocket-1"
+        initialName="Отпуск"
+        onDone={onDone}
+      />
+    )
+    fireEvent.change(screen.getByLabelText('Новое название'), {
+      target: { value: ' Отпуск ' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
+    expect(mockRenamePocket).not.toHaveBeenCalled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
 })

@@ -134,6 +134,9 @@ export function useCategoryExpenseCount(categoryId: string | undefined) {
     enabled: Boolean(categoryId) && !isTempId(categoryId),
     queryKey: queryKeys.categories.expenseCount(categoryId ?? ''),
     queryFn: () => countCategoryExpenses(categoryId ?? ''),
+    // Expenses change without touching this key, so every opening of the
+    // delete dialog counts again instead of reusing a cached number.
+    staleTime: 0,
   })
 }
 
@@ -353,6 +356,8 @@ export function isSharedCategoryNameDuplicate(
 interface CategoryState {
   categories: Category[]
   isLoading: boolean
+  /** The first load failed: `categories` is empty because nothing was loaded. */
+  isError: boolean
   addCategory: (category: Category) => void
   addCategoryIfUnique: (category: Category) => boolean
   deleteCategory: (id: string, targetCategoryId: string) => void
@@ -361,13 +366,17 @@ interface CategoryState {
 export function useCategoryStore(): CategoryState
 export function useCategoryStore<T>(selector: (state: CategoryState) => T): T
 export function useCategoryStore<T>(selector?: (state: CategoryState) => T) {
-  const { data: categories = [], isLoading } = useCategories()
+  const { data, isLoading, isError } = useCategories()
+  const categories = data ?? []
   const addCategory = useAddCategory()
   const deleteCategory = useDeleteCategory()
 
   const state: CategoryState = {
     categories,
     isLoading,
+    // Cached data that failed to refresh is still shown, so only a failed
+    // first load counts as an error.
+    isError: isError && data === undefined,
     addCategory: (category) => {
       addCategory.mutate({
         name: category.name,
