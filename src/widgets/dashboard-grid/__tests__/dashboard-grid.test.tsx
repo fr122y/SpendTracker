@@ -67,8 +67,19 @@ jest.mock('@/features/layout-editor', () => ({
       ))}
     </div>
   ),
-  ColumnResizer: ({ columnId }: { columnId: string }) => (
-    <div data-testid={`resizer-${columnId}`}>Resizer</div>
+  ColumnResizer: ({
+    columnId,
+    onResize,
+  }: {
+    columnId: string
+    onResize: (columnId: string, deltaPercent: number) => void
+  }) => (
+    <div
+      data-testid={`resizer-${columnId}`}
+      onClick={() => onResize(columnId, 7)}
+    >
+      Resizer
+    </div>
   ),
 }))
 
@@ -416,6 +427,54 @@ describe('DashboardGrid', () => {
 
       // Mobile view should show mobile widget list, not draggable grid
       expect(screen.getByTestId('mobile-widget-list')).toBeInTheDocument()
+    })
+
+    const dataTransfer = () => ({ effectAllowed: '', dropEffect: '' })
+    const widgetCard = (text: string) => {
+      const card = screen.getByText(text).closest('[draggable]')
+      if (!card) throw new Error(`No draggable card for ${text}`)
+      return card
+    }
+
+    it('drops a widget from another column at the highlighted place', () => {
+      render(<DashboardGrid />)
+
+      fireEvent.dragStart(widgetCard('Calendar Widget'), {
+        dataTransfer: dataTransfer(),
+      })
+      const target = widgetCard('Analysis Widget')
+      fireEvent.dragOver(target, { dataTransfer: dataTransfer() })
+      fireEvent.drop(target, { dataTransfer: dataTransfer() })
+
+      expect(mockMoveWidget).toHaveBeenCalledWith(
+        'CALENDAR',
+        'col-1',
+        'col-2',
+        0
+      )
+      expect(mockMoveWidgetInColumn).not.toHaveBeenCalled()
+    })
+
+    it('reorders inside one column through the column reorder', () => {
+      render(<DashboardGrid />)
+
+      fireEvent.dragStart(widgetCard('Calendar Widget'), {
+        dataTransfer: dataTransfer(),
+      })
+      const target = widgetCard('Expense Log Widget')
+      fireEvent.dragOver(target, { dataTransfer: dataTransfer() })
+      fireEvent.drop(target, { dataTransfer: dataTransfer() })
+
+      expect(mockMoveWidgetInColumn).toHaveBeenCalledWith('col-1', 0, 1)
+      expect(mockMoveWidget).not.toHaveBeenCalled()
+    })
+
+    it('passes the divider drag distance to the column pair resize', () => {
+      render(<DashboardGrid />)
+
+      fireEvent.click(screen.getByTestId('resizer-col-1'))
+
+      expect(mockResizeColumn).toHaveBeenCalledWith('col-1', 7)
     })
 
     it('disables drag on tablet even in edit mode', () => {
