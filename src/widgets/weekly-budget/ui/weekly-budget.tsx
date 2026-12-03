@@ -29,6 +29,7 @@ import {
   type WeeklyBudgetCoverage,
   formatMoney,
   formatAmountInput,
+  SHARED_BUDGET_NAME_MAX_LENGTH,
 } from '@/shared/lib'
 import {
   Button,
@@ -596,6 +597,7 @@ function SharedBudgetSection({
             placeholder="Общий бюджет"
             value={name}
             onChange={(event) => setName(event.target.value)}
+            maxLength={SHARED_BUDGET_NAME_MAX_LENGTH}
           />
           <MathInput
             aria-label="Лимит общего бюджета"

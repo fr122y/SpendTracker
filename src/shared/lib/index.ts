@@ -157,6 +157,7 @@ export { countGraphemes, limitGraphemes } from './grapheme'
 
 export { normalizeKeywordPhrase } from './keyword-phrase'
 export {
+  BUCKET_LABEL_MAX_LENGTH,
   CATEGORY_NAME_MAX_LENGTH,
   CATEGORY_NAME_TOO_LONG_MESSAGE,
   EXPENSE_DESCRIPTION_MAX_LENGTH,
@@ -164,6 +165,12 @@ export {
   getTextLimitMessage,
   isCategoryNameTooLong,
   isExpenseDescriptionTooLong,
+  isProjectNameTooLong,
+  isSharedBudgetNameTooLong,
+  PROJECT_NAME_MAX_LENGTH,
+  PROJECT_NAME_TOO_LONG_MESSAGE,
+  SHARED_BUDGET_NAME_MAX_LENGTH,
+  SHARED_BUDGET_NAME_TOO_LONG_MESSAGE,
 } from './text-limits'
 export { requestWidgetReveal, subscribeWidgetReveal } from './widget-reveal'
 export {

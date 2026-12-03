@@ -101,6 +101,7 @@ describe('CredentialsSignInForm', () => {
         email: 'test@example.com',
         password: 'password123',
         redirect: false,
+        callbackUrl: '/',
       })
     )
   })
@@ -315,6 +316,74 @@ describe('CredentialsSignInForm', () => {
       await screen.findByText('Неверный email или пароль')
     ).toBeInTheDocument()
   })
+
+  it('signs in on a /login?error= page instead of reporting the old error', async () => {
+    // Without an explicit callbackUrl next-auth uses the current URL and
+    // returns its error parameter as result.error even after a good password.
+    mockSignIn.mockImplementationOnce(
+      async (_provider: string, options: { callbackUrl?: string }) =>
+        options.callbackUrl === undefined
+          ? {
+              ok: true,
+              error: 'Configuration',
+              url: '/login?error=Configuration',
+            }
+          : { ok: true, error: undefined, url: options.callbackUrl }
+    )
+
+    const user = userEvent.setup()
+    render(<CredentialsSignInForm callbackUrl="/invite/token-1" />)
+
+    await user.type(screen.getByPlaceholderText('Email'), 'test@example.com')
+    await user.type(screen.getByPlaceholderText('Пароль'), 'password123')
+    await user.click(screen.getByRole('button', { name: 'Войти' }))
+
+    await waitFor(() =>
+      expect(mockLocationReplace).toHaveBeenCalledWith('/invite/token-1')
+    )
+    expect(mockSignIn).toHaveBeenCalledWith(
+      'credentials',
+      expect.objectContaining({ callbackUrl: '/invite/token-1' })
+    )
+    expect(screen.queryByText('Неверный email или пароль')).toBeNull()
+  })
+
+  it('passes only the safe callback URL to signIn', async () => {
+    mockSignIn.mockResolvedValueOnce({ ok: true })
+
+    const user = userEvent.setup()
+    render(<CredentialsSignInForm callbackUrl="//evil.com" />)
+
+    await user.type(screen.getByPlaceholderText('Email'), 'test@example.com')
+    await user.type(screen.getByPlaceholderText('Пароль'), 'password123')
+    await user.click(screen.getByRole('button', { name: 'Войти' }))
+
+    await waitFor(() =>
+      expect(mockSignIn).toHaveBeenCalledWith(
+        'credentials',
+        expect.objectContaining({ callbackUrl: '/' })
+      )
+    )
+  })
+
+  it('tells a server failure from a wrong password', async () => {
+    mockSignIn.mockResolvedValueOnce({ error: 'Configuration', ok: false })
+
+    const user = userEvent.setup()
+    render(<CredentialsSignInForm />)
+
+    await user.type(screen.getByPlaceholderText('Email'), 'test@example.com')
+    await user.type(screen.getByPlaceholderText('Пароль'), 'password123')
+    await user.click(screen.getByRole('button', { name: 'Войти' }))
+
+    expect(
+      await screen.findByText('Не удалось войти. Попробуйте позже.')
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Неверный email или пароль')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Войти' })).toBeEnabled()
+    expect(mockLocationReplace).not.toHaveBeenCalled()
+  })
+
   it.each(['/\\evil.com', '//evil.com', '/..//evil.com', 'https://evil.com'])(
     'navigates to the fallback, never off-site, for callback %s',
     async (callbackUrl) => {

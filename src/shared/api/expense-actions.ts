@@ -39,12 +39,32 @@ import {
 import { isUnsavedRecordId } from './unsaved-record'
 
 import type { DeleteExpenseResult } from './expense-delete'
-import type { AddExpenseInput, Expense } from '@/shared/types'
+import type {
+  AddExpenseInput,
+  Expense,
+  MoneyOperationType,
+} from '@/shared/types'
 
 const PROJECT_MONEY_CATEGORY = 'Проектные деньги'
 const PROJECT_MONEY_EMOJI = '💼'
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const MONEY_OPERATION_TYPES: readonly string[] = [
+  'expense',
+  'project_withdrawal',
+  'project_return',
+  'pocket_transfer',
+] satisfies readonly MoneyOperationType[]
+
+/** The client is not trusted to send only the types the TypeScript union names. */
+function assertKnownOperationType(operationType: unknown): void {
+  if (
+    typeof operationType !== 'string' ||
+    !MONEY_OPERATION_TYPES.includes(operationType)
+  ) {
+    throw new Error('Unknown operation type')
+  }
+}
 
 function resolveNewExpenseId(clientId: string | undefined): string {
   if (clientId === undefined) return crypto.randomUUID()
@@ -145,6 +165,10 @@ export async function addExpense(input: AddExpenseInput): Promise<Expense> {
   assertExpenseDescriptionLength(data.description)
   const id = resolveNewExpenseId(data.id)
   const operationType = data.operationType ?? 'expense'
+  assertKnownOperationType(operationType)
+  if (data.sharedBudgetCategoryId && !data.sharedBudgetId) {
+    throw new Error('Shared category requires a shared budget')
+  }
   const isProjectMovement =
     operationType === 'project_withdrawal' || operationType === 'project_return'
   const isPocketTransfer = operationType === 'pocket_transfer'
@@ -340,6 +364,9 @@ export async function updateExpense(
 ): Promise<void> {
   const userId = await getUserId()
   if (isUnsavedRecordId(id)) return
+  if (input.operationType !== undefined) {
+    assertKnownOperationType(input.operationType)
+  }
   let data =
     input.amount === undefined
       ? input

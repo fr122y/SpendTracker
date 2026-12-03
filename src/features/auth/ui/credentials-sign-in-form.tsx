@@ -11,18 +11,28 @@ import { isServerReachable } from '@/shared/lib/server-reachable'
 
 import { PasswordInput } from './password-input'
 
+const WRONG_CREDENTIALS_MESSAGE = 'Неверный email или пароль'
+const RATE_LIMITED_MESSAGE = 'Слишком много попыток. Попробуйте через 15 минут.'
+const SIGN_IN_FAILED_MESSAGE = 'Не удалось войти. Попробуйте позже.'
+
 interface CredentialsSignInFormProps {
   onSwitchToRegister?: () => void
-  defaultError?: string
   callbackUrl?: string
+}
+
+function signInErrorMessage(error: string, code: string | undefined): string {
+  if (code === SIGN_IN_RATE_LIMITED_CODE) return RATE_LIMITED_MESSAGE
+  // Auth.js reports a rejected password as CredentialsSignin; anything else
+  // (a thrown error in authorize, a misconfiguration) is a server failure.
+  if (error === 'CredentialsSignin') return WRONG_CREDENTIALS_MESSAGE
+  return SIGN_IN_FAILED_MESSAGE
 }
 
 export function CredentialsSignInForm({
   onSwitchToRegister,
-  defaultError,
   callbackUrl = '/',
 }: CredentialsSignInFormProps) {
-  const [error, setError] = useState(defaultError ?? '')
+  const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   // Until React hydrates the form, a click would submit it natively and put
   // the credentials into a URL; the button waits for hydration instead.
@@ -48,12 +58,19 @@ export function CredentialsSignInForm({
       return
     }
 
+    // The target is sanitised here because the final sink is a raw browser
+    // navigation. It is also passed to signIn: without it next-auth uses the
+    // current URL, and on /login?error=… returns that stale error parameter
+    // as result.error even after a correct password.
+    const safeCallbackUrl = getSafeCallbackUrl(callbackUrl)
+
     let result: Awaited<ReturnType<typeof signIn>>
     try {
       result = await signIn('credentials', {
         email,
         password,
         redirect: false,
+        callbackUrl: safeCallbackUrl,
       })
     } catch {
       setError(NETWORK_ERROR_MESSAGE)
@@ -62,19 +79,14 @@ export function CredentialsSignInForm({
     }
 
     if (result?.error) {
-      setError(
-        result.code === SIGN_IN_RATE_LIMITED_CODE
-          ? 'Слишком много попыток. Попробуйте через 15 минут.'
-          : 'Неверный email или пароль'
-      )
+      setError(signInErrorMessage(result.error, result.code))
       setIsSubmitting(false)
       return
     }
 
     // A full page load, so no client state of a previous user survives in
-    // the tab; replace, so browser Back does not return to /login. The
-    // target is sanitised here because the sink is a raw browser navigation.
-    window.location.replace(getSafeCallbackUrl(callbackUrl))
+    // the tab; replace, so browser Back does not return to /login.
+    window.location.replace(safeCallbackUrl)
   }
 
   return (

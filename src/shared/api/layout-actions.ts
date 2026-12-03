@@ -47,8 +47,15 @@ export async function updateLayoutConfig(config: LayoutConfig): Promise<void> {
   assertValidHidden(config.hidden)
   const normalized = normalizeLayoutConfig(config)
 
-  await db
+  const updated = await db
     .update(layoutConfigs)
     .set({ config: normalized })
     .where(eq(layoutConfigs.userId, userId))
+    .returning({ userId: layoutConfigs.userId })
+
+  // An update that matched no row would otherwise report a save that never
+  // happened.
+  if (updated.length === 0) {
+    throw new Error('Layout row not found')
+  }
 }

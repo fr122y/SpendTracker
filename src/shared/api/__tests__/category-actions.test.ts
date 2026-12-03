@@ -17,6 +17,7 @@ jest.mock('@/shared/db', () => {
     updateReturning: jest.fn(),
     deleteFrom: jest.fn(),
     deleteWhere: jest.fn(),
+    insertValues: jest.fn(),
   }
 
   mocks.updateSet.mockReturnValue({ where: mocks.updateWhere })
@@ -27,6 +28,7 @@ jest.mock('@/shared/db', () => {
       from: jest.fn(() => ({ where: mocks.selectWhere })),
     })),
     update: jest.fn(() => ({ set: mocks.updateSet })),
+    insert: jest.fn(() => ({ values: mocks.insertValues })),
     delete: jest.fn((table: unknown) => {
       mocks.deleteFrom(table)
       return { where: mocks.deleteWhere }
@@ -178,6 +180,48 @@ describe('category-actions', () => {
       await expect(
         addCategory({ name: 'к'.repeat(41), emoji: '🛒' })
       ).rejects.toThrow('Название категории не длиннее 40 символов')
+    })
+
+    it('stores the trimmed name and emoji and returns the stored row', async () => {
+      mocks.selectWhere.mockResolvedValueOnce(ownCategories)
+
+      const added = await addCategory({ name: '  Кафе  ', emoji: ' ☕ ' })
+
+      expect(mocks.insertValues).toHaveBeenCalledWith({
+        id: added.id,
+        userId: 'user-1',
+        name: 'Кафе',
+        emoji: '☕',
+      })
+      expect(added).toEqual({
+        id: expect.any(String),
+        name: 'Кафе',
+        emoji: '☕',
+        color: null,
+      })
+    })
+
+    it.each(['', '   '])('rejects the empty name %p', async (name) => {
+      await expect(addCategory({ name, emoji: '🛒' })).rejects.toThrow(
+        'Category name is required'
+      )
+      expect(mocks.insertValues).not.toHaveBeenCalled()
+    })
+
+    it('rejects an emoji of more than one character', async () => {
+      await expect(
+        addCategory({ name: 'Кафе', emoji: '☕🍰' })
+      ).rejects.toThrow('Category emoji must be one character')
+      expect(mocks.insertValues).not.toHaveBeenCalled()
+    })
+
+    it('rejects a duplicate of an own name regardless of case', async () => {
+      mocks.selectWhere.mockResolvedValueOnce(ownCategories)
+
+      await expect(
+        addCategory({ name: ' продукты ', emoji: '🛒' })
+      ).rejects.toThrow('Category with this name already exists')
+      expect(mocks.insertValues).not.toHaveBeenCalled()
     })
   })
 

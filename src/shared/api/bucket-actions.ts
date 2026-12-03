@@ -1,9 +1,10 @@
 'use server'
 
-import { and, eq } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 
 import { auth } from '@/shared/auth'
 import { allocationBuckets, db, userSettings } from '@/shared/db'
+import { BUCKET_LABEL_MAX_LENGTH } from '@/shared/lib/text-limits'
 
 import {
   percentageFromAmountKopecks,
@@ -46,7 +47,10 @@ function validateBuckets(buckets: AllocationBucket[]): void {
     }
     if (bucket.id) ids.add(bucket.id)
 
-    if (typeof bucket.label !== 'string' || bucket.label.length > 100) {
+    if (
+      typeof bucket.label !== 'string' ||
+      bucket.label.length > BUCKET_LABEL_MAX_LENGTH
+    ) {
       throw new Error('Invalid bucket label')
     }
 
@@ -57,6 +61,21 @@ function validateBuckets(buckets: AllocationBucket[]): void {
     ) {
       throw new Error('Invalid bucket percentage')
     }
+  }
+}
+
+// The editor keeps an unnamed row local, so a new or renamed bucket has a
+// name. A bucket stored with an empty label before this check existed is
+// saved again unchanged, so it does not block edits of other buckets.
+function assertNewLabelsNamed(
+  buckets: AllocationBucket[],
+  stored: { id: string; label: string }[]
+): void {
+  const storedLabels = new Map(stored.map((row) => [row.id, row.label]))
+  for (const bucket of buckets) {
+    if (bucket.label.trim()) continue
+    if (bucket.id && storedLabels.get(bucket.id) === bucket.label) continue
+    throw new Error('Bucket label is required')
   }
 }
 
@@ -188,21 +207,22 @@ export async function updateBuckets(
   validateBuckets(normalizedBuckets)
 
   await db.transaction(async (tx) => {
-    const existingLegacyAmounts = await tx
+    const storedBuckets = await tx
       .select({
+        id: allocationBuckets.id,
+        label: allocationBuckets.label,
+        basis: allocationBuckets.basis,
         amountKopecks: allocationBuckets.amountKopecks,
         salary: userSettings.salary,
       })
       .from(allocationBuckets)
       .leftJoin(userSettings, eq(allocationBuckets.userId, userSettings.userId))
-      .where(
-        and(
-          eq(allocationBuckets.userId, userId),
-          eq(allocationBuckets.basis, 'amount')
-        )
-      )
+      .where(eq(allocationBuckets.userId, userId))
 
-    for (const bucket of existingLegacyAmounts) {
+    assertNewLabelsNamed(normalizedBuckets, storedBuckets)
+
+    for (const bucket of storedBuckets) {
+      if (bucket.basis !== 'amount') continue
       if (bucket.amountKopecks === null) {
         throw new Error('Legacy amount allocation has no stored amount')
       }

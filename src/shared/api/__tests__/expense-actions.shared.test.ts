@@ -270,6 +270,45 @@ describe('expense-actions shared budget access', () => {
     expect(dbModule.__mocks.insertValues).not.toHaveBeenCalled()
   })
 
+  it('rejects a shared category without a shared budget before writing', async () => {
+    await expect(
+      addExpense({
+        description: 'Личный расход',
+        amount: 900,
+        date: '2026-06-15',
+        category: 'Еда',
+        emoji: '☕',
+        sharedBudgetCategoryId: 'shared-category-1',
+      })
+    ).rejects.toThrow('Shared category requires a shared budget')
+
+    expect(getSharedCategoryForExpense).not.toHaveBeenCalled()
+    expect(dbModule.__mocks.insertValues).not.toHaveBeenCalled()
+  })
+
+  it('rejects an unknown operation type on creation before writing', async () => {
+    await expect(
+      addExpense({
+        description: 'Доход',
+        amount: 900,
+        date: '2026-06-15',
+        category: 'Еда',
+        emoji: '☕',
+        operationType: 'income' as never,
+      })
+    ).rejects.toThrow('Unknown operation type')
+
+    expect(dbModule.__mocks.insertValues).not.toHaveBeenCalled()
+  })
+
+  it('rejects an unknown operation type on update before writing', async () => {
+    await expect(
+      updateExpense('expense-1', { operationType: 'income' as never })
+    ).rejects.toThrow('Unknown operation type')
+
+    expect(dbModule.__mocks.updateSet).not.toHaveBeenCalled()
+  })
+
   it('rejects a 201-character description with a Russian message', async () => {
     await expect(
       addExpense({

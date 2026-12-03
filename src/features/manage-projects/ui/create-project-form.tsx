@@ -2,8 +2,12 @@
 
 import { useProjectStore } from '@/entities/project'
 import {
+  getTextLimitMessage,
   holdSubmittedDraft,
+  isProjectNameTooLong,
   parseAmountInput,
+  PROJECT_NAME_MAX_LENGTH,
+  PROJECT_NAME_TOO_LONG_MESSAGE,
   useFormDraft,
   useSubmitLock,
 } from '@/shared/lib'
@@ -28,10 +32,11 @@ export function CreateProjectForm({ onCreated }: CreateProjectFormProps = {}) {
   const runLocked = useSubmitLock()
 
   const parsedBudget = parseAmountInput(budget)
-  const isFormValid = Boolean(name.trim()) && parsedBudget.ok
+  const isFormValid =
+    Boolean(name.trim()) && !isProjectNameTooLong(name) && parsedBudget.ok
 
   const submit = () => {
-    if (!name.trim() || !parsedBudget.ok) return
+    if (!isFormValid) return
 
     // The form clears at once, but keeps what was submitted until the save
     // succeeds: an expired session brings it back after sign-in.
@@ -62,6 +67,12 @@ export function CreateProjectForm({ onCreated }: CreateProjectFormProps = {}) {
         placeholder="Название проекта"
         value={name}
         onChange={(e) => setName(e.target.value)}
+        maxLength={PROJECT_NAME_MAX_LENGTH}
+        error={getTextLimitMessage(
+          name,
+          PROJECT_NAME_MAX_LENGTH,
+          PROJECT_NAME_TOO_LONG_MESSAGE
+        )}
       />
       <MathInput
         placeholder="Бюджет, напр. 50000+5000"

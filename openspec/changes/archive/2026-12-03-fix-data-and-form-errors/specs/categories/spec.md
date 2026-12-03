@@ -42,3 +42,25 @@
 - **GIVEN** пользователь открыл категорию «Кафе» в форме изменения
 - **WHEN** пользователь удаляет «Кафе»
 - **THEN** форма возвращается к «Добавить личную категорию» с пустым именем
+
+## ADDED Requirements
+
+### Requirement: Add a category with the rename rules
+
+The server MUST check a new personal category with the same rules as a rename: the name MUST be trimmed, MUST NOT be empty, MUST NOT exceed 40 characters and MUST be unique without regard to case among the user's categories; the emoji MUST be exactly one grapheme. A rejected category MUST NOT be stored. The category MUST be stored and returned with the trimmed name.
+
+#### Scenario: Name with spaces around it
+
+- **WHEN** the user adds the category « Хобби »
+- **THEN** the category is stored and shown as «Хобби»
+
+#### Scenario: Duplicate name in another case
+
+- **GIVEN** the user has the category «Хобби»
+- **WHEN** a client adds the category «хобби»
+- **THEN** the server rejects it and no second category is stored
+
+#### Scenario: Empty name or several emoji
+
+- **WHEN** a client adds a category with a name of spaces only, or with the emoji «🍕🍔»
+- **THEN** the server rejects it and no category is stored

@@ -4,6 +4,12 @@ const mockNormalizeAccountEmailRecipient = jest.fn((email: string) =>
   email.trim().toLowerCase()
 )
 const mockEq = jest.fn((left: unknown, right: unknown) => ['eq', left, right])
+const mockAnd = jest.fn((...conditions: unknown[]) => ['and', ...conditions])
+const mockNotInArray = jest.fn((column: unknown, values: unknown[]) => [
+  'notInArray',
+  column,
+  values,
+])
 
 const mockSelectLimit = jest.fn()
 const mockSelectWhere = jest.fn(() => ({ limit: mockSelectLimit }))
@@ -23,6 +29,20 @@ const mockUpdateWhere = jest.fn()
 const mockUpdateSet = jest.fn(() => ({ where: mockUpdateWhere }))
 const mockUpdate = jest.fn(() => ({ set: mockUpdateSet }))
 
+// Every write of one webhook event must go through the transaction object;
+// a call on the plain db client would escape the transaction.
+const mockOutsideTransaction = jest.fn(() => {
+  throw new Error('db call outside the webhook transaction')
+})
+const mockTx = {
+  select: () => mockSelect(),
+  insert: () => mockInsert(),
+  update: () => mockUpdate(),
+}
+const mockTransaction = jest.fn(
+  async (callback: (tx: typeof mockTx) => Promise<unknown>) => callback(mockTx)
+)
+
 jest.mock('resend', () => ({
   Resend: jest.fn(() => ({
     webhooks: {
@@ -32,7 +52,10 @@ jest.mock('resend', () => ({
 }))
 
 jest.mock('drizzle-orm', () => ({
+  and: (...conditions: unknown[]) => mockAnd(...conditions),
   eq: (left: unknown, right: unknown) => mockEq(left, right),
+  notInArray: (column: unknown, values: unknown[]) =>
+    mockNotInArray(column, values),
 }))
 
 jest.mock('@/shared/db', () => ({
@@ -43,11 +66,14 @@ jest.mock('@/shared/db', () => ({
   accountEmailMessages: {
     id: 'accountEmailMessages.id',
     providerMessageId: 'accountEmailMessages.providerMessageId',
+    status: 'accountEmailMessages.status',
   },
   db: {
-    select: () => mockSelect(),
-    insert: () => mockInsert(),
-    update: () => mockUpdate(),
+    select: () => mockOutsideTransaction(),
+    insert: () => mockOutsideTransaction(),
+    update: () => mockOutsideTransaction(),
+    transaction: (callback: (tx: typeof mockTx) => Promise<unknown>) =>
+      mockTransaction(callback),
   },
 }))
 
@@ -197,13 +223,16 @@ describe('account email webhooks', () => {
       lastError: 'Mailbox unavailable',
       updatedAt: now,
     })
-    expect(mockSuppressAccountEmailRecipient).toHaveBeenCalledWith({
-      email: 'user@example.com',
-      reason: 'bounced',
-      source: 'resend_webhook',
-      providerMessageId: 'resend-email-1',
-      now,
-    })
+    expect(mockSuppressAccountEmailRecipient).toHaveBeenCalledWith(
+      {
+        email: 'user@example.com',
+        reason: 'bounced',
+        source: 'resend_webhook',
+        providerMessageId: 'resend-email-1',
+        now,
+      },
+      mockTx
+    )
   })
 
   it('adds complained recipients to suppression list', async () => {
@@ -223,13 +252,16 @@ describe('account email webhooks', () => {
       lastError: 'Recipient marked the email as spam',
       updatedAt: now,
     })
-    expect(mockSuppressAccountEmailRecipient).toHaveBeenCalledWith({
-      email: 'user@example.com',
-      reason: 'complained',
-      source: 'resend_webhook',
-      providerMessageId: 'resend-email-1',
-      now,
-    })
+    expect(mockSuppressAccountEmailRecipient).toHaveBeenCalledWith(
+      {
+        email: 'user@example.com',
+        reason: 'complained',
+        source: 'resend_webhook',
+        providerMessageId: 'resend-email-1',
+        now,
+      },
+      mockTx
+    )
   })
 
   it('adds provider-suppressed recipients to suppression list', async () => {
@@ -256,13 +288,16 @@ describe('account email webhooks', () => {
       lastError: 'Recipient is suppressed',
       updatedAt: now,
     })
-    expect(mockSuppressAccountEmailRecipient).toHaveBeenCalledWith({
-      email: 'user@example.com',
-      reason: 'suppressed',
-      source: 'resend_webhook',
-      providerMessageId: 'resend-email-1',
-      now,
-    })
+    expect(mockSuppressAccountEmailRecipient).toHaveBeenCalledWith(
+      {
+        email: 'user@example.com',
+        reason: 'suppressed',
+        source: 'resend_webhook',
+        providerMessageId: 'resend-email-1',
+        now,
+      },
+      mockTx
+    )
   })
 
   it('ignores duplicate webhook deliveries', async () => {
@@ -316,5 +351,133 @@ describe('account email webhooks', () => {
 
     expect(mockInsertValues).not.toHaveBeenCalled()
     expect(mockUpdateSet).not.toHaveBeenCalled()
+  })
+  it('applies the event row, message status and suppression in one transaction', async () => {
+    mockVerify.mockReturnValueOnce({
+      ...deliveredEvent,
+      type: 'email.complained',
+    })
+
+    await processResendAccountEmailWebhook({
+      payload: '{"type":"email.complained"}',
+      headers,
+      now,
+    })
+
+    expect(mockTransaction).toHaveBeenCalledTimes(1)
+    expect(mockOutsideTransaction).not.toHaveBeenCalled()
+    expect(mockInsertValues).toHaveBeenCalledTimes(1)
+    expect(mockUpdateSet).toHaveBeenCalledTimes(1)
+    expect(mockSuppressAccountEmailRecipient).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'complained' }),
+      mockTx
+    )
+  })
+
+  it('fails the whole event when suppression fails so a retry can apply it', async () => {
+    const failure = new Error('suppression write failed')
+    mockVerify.mockReturnValueOnce({
+      ...deliveredEvent,
+      type: 'email.complained',
+    })
+    mockSuppressAccountEmailRecipient.mockRejectedValueOnce(failure)
+
+    await expect(
+      processResendAccountEmailWebhook({
+        payload: '{"type":"email.complained"}',
+        headers,
+        now,
+      })
+    ).rejects.toBe(failure)
+
+    // The insert ran inside the rejected transaction, so the database rolls
+    // it back and the retried delivery is not taken for a duplicate.
+    expect(mockTransaction).toHaveBeenCalledTimes(1)
+    expect(mockInsertValues).toHaveBeenCalledTimes(1)
+    expect(mockOutsideTransaction).not.toHaveBeenCalled()
+  })
+
+  it('does not let a late delivery_delayed roll back a delivered message', async () => {
+    mockVerify.mockReturnValueOnce({
+      ...deliveredEvent,
+      type: 'email.delivery_delayed',
+    })
+
+    await processResendAccountEmailWebhook({
+      payload: '{"type":"email.delivery_delayed"}',
+      headers,
+      now,
+    })
+
+    expect(mockUpdateSet).toHaveBeenCalledWith({
+      status: 'delivery_delayed',
+      lastError: null,
+      updatedAt: now,
+    })
+    const [column, protectedStatuses] = mockNotInArray.mock.calls[0]
+    expect(column).toBe('accountEmailMessages.status')
+    expect(protectedStatuses).toEqual(
+      expect.arrayContaining([
+        'delivery_delayed',
+        'delivered',
+        'failed',
+        'bounced',
+        'complained',
+        'suppressed',
+      ])
+    )
+    expect(protectedStatuses).not.toContain('sent')
+    expect(mockUpdateWhere).toHaveBeenCalledWith(mockAnd.mock.results[0].value)
+    expect(mockAnd).toHaveBeenCalledWith(
+      ['eq', 'accountEmailMessages.id', 'message-1'],
+      mockNotInArray.mock.results[0].value
+    )
+  })
+
+  it('does not let a late sent event overwrite a final status', async () => {
+    mockVerify.mockReturnValueOnce({
+      ...deliveredEvent,
+      type: 'email.sent',
+    })
+
+    await processResendAccountEmailWebhook({
+      payload: '{"type":"email.sent"}',
+      headers,
+      now,
+    })
+
+    const [, protectedStatuses] = mockNotInArray.mock.calls[0]
+    expect(protectedStatuses).toEqual(
+      expect.arrayContaining(['sent', 'delivered', 'bounced'])
+    )
+    // Outbox states are earlier than any provider event.
+    expect(protectedStatuses).not.toContain('pending')
+    expect(protectedStatuses).not.toContain('sending')
+  })
+
+  it('lets a bounce after delivery move the status forward', async () => {
+    mockVerify.mockReturnValueOnce({
+      ...deliveredEvent,
+      type: 'email.bounced',
+      data: {
+        ...deliveredEvent.data,
+        bounce: {
+          message: 'Mailbox unavailable',
+          subType: 'General',
+          type: 'Permanent',
+        },
+      },
+    })
+
+    await processResendAccountEmailWebhook({
+      payload: '{"type":"email.bounced"}',
+      headers,
+      now,
+    })
+
+    const [, protectedStatuses] = mockNotInArray.mock.calls[0]
+    expect(protectedStatuses).not.toContain('delivered')
+    expect(protectedStatuses).not.toContain('delivery_delayed')
+    expect(protectedStatuses).toContain('bounced')
   })
 })

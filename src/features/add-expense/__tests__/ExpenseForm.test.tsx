@@ -503,9 +503,11 @@ describe('ExpenseForm', () => {
     fireEvent.submit(form)
     fireEvent.submit(form)
 
+    // The rule is saved after the expense, which is sent once.
+    await waitFor(() => expect(mockSaveMapping).toHaveBeenCalledTimes(1))
     await act(async () => resolveMapping())
 
-    await waitFor(() => expect(mockAddExpense).toHaveBeenCalledTimes(1))
+    expect(mockAddExpense).toHaveBeenCalledTimes(1)
     expect(mockSaveMapping).toHaveBeenCalledTimes(1)
     expect(mockAddExpense).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1413,6 +1415,148 @@ describe('ExpenseForm', () => {
       fireEvent.change(input, { target: { value: 'молоко' } })
 
       expect(screen.getByText(/🛒 Продукты/)).toBeInTheDocument()
+    })
+  })
+
+  describe('a save the server rejects (T-073)', () => {
+    const deferredSave = () => {
+      let resolveSave!: (saved: boolean) => void
+      mockAddExpense.mockImplementationOnce(
+        () => new Promise<boolean>((resolve) => (resolveSave = resolve))
+      )
+      return (saved: boolean) => resolveSave(saved)
+    }
+
+    const fillManualExpense = (description: string, amount: string) => {
+      fireEvent.change(screen.getByPlaceholderText(/описание/i), {
+        target: { value: description },
+      })
+      fireEvent.blur(screen.getByPlaceholderText(/описание/i))
+      fireEvent.change(screen.getByLabelText(/категория/i), {
+        target: { value: '2' },
+      })
+      fireEvent.change(screen.getByPlaceholderText(/сумма/i), {
+        target: { value: amount },
+      })
+    }
+
+    it('brings the submitted description, amount and category back', async () => {
+      mockAddExpense.mockResolvedValueOnce(false)
+      render(<ExpenseForm />)
+
+      fillManualExpense('кофемашина', '500+50')
+      fireEvent.click(screen.getByRole('button', { name: /добавить/i }))
+
+      await waitFor(() =>
+        expect(screen.getByPlaceholderText(/описание/i)).toHaveValue(
+          'кофемашина'
+        )
+      )
+      expect(screen.getByPlaceholderText(/сумма/i)).toHaveValue('500+50')
+      expect(screen.getByLabelText(/категория/i)).toHaveValue('2')
+      expect(screen.getByRole('button', { name: /добавить/i })).toBeEnabled()
+    })
+
+    it('brings back a shared expense with its shared category', async () => {
+      mockAddExpense.mockResolvedValueOnce(false)
+      render(<ExpenseForm />)
+
+      fireEvent.change(screen.getByLabelText(/сценарий операции/i), {
+        target: { value: 'shared_expense' },
+      })
+      fireEvent.change(screen.getByPlaceholderText(/описание/i), {
+        target: { value: 'ужин' },
+      })
+      fireEvent.change(screen.getByLabelText(/категория общего бюджета/i), {
+        target: { value: 'shared-category-1' },
+      })
+      fireEvent.change(screen.getByPlaceholderText(/сумма/i), {
+        target: { value: '1600' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: /добавить/i }))
+
+      await waitFor(() =>
+        expect(screen.getByPlaceholderText(/описание/i)).toHaveValue('ужин')
+      )
+      expect(screen.getByPlaceholderText(/сумма/i)).toHaveValue('1600')
+      expect(screen.getByLabelText(/категория общего бюджета/i)).toHaveValue(
+        'shared-category-1'
+      )
+    })
+
+    it('keeps what the user typed while the rejected save was pending', async () => {
+      const finishSave = deferredSave()
+      render(<ExpenseForm />)
+
+      fillManualExpense('кофемашина', '5000')
+      fireEvent.click(screen.getByRole('button', { name: /добавить/i }))
+      await waitFor(() => expect(mockAddExpense).toHaveBeenCalledTimes(1))
+      expect(screen.getByPlaceholderText(/описание/i)).toHaveValue('')
+
+      fireEvent.change(screen.getByPlaceholderText(/описание/i), {
+        target: { value: 'хлеб' },
+      })
+      await act(async () => finishSave(false))
+
+      expect(screen.getByPlaceholderText(/описание/i)).toHaveValue('хлеб')
+      expect(screen.getByPlaceholderText(/сумма/i)).toHaveValue('')
+    })
+
+    it('saves the rule for a manual category only after the expense is saved', async () => {
+      const finishSave = deferredSave()
+      mockSaveMapping.mockResolvedValue(undefined)
+      render(<ExpenseForm />)
+
+      fillManualExpense('кофемашина', '5000')
+      fireEvent.click(screen.getByRole('button', { name: /добавить/i }))
+      await waitFor(() => expect(mockAddExpense).toHaveBeenCalledTimes(1))
+      expect(mockSaveMapping).not.toHaveBeenCalled()
+
+      await act(async () => finishSave(true))
+
+      expect(mockSaveMapping).toHaveBeenCalledTimes(1)
+      expect(mockSaveMapping).toHaveBeenCalledWith('кофемашина', '2')
+    })
+
+    it('saves no rule for a manual category when the save is rejected', async () => {
+      mockAddExpense.mockResolvedValueOnce(false)
+      render(<ExpenseForm />)
+
+      fillManualExpense('кофемашина', '5000')
+      fireEvent.click(screen.getByRole('button', { name: /добавить/i }))
+
+      await waitFor(() =>
+        expect(screen.getByPlaceholderText(/описание/i)).toHaveValue(
+          'кофемашина'
+        )
+      )
+      expect(mockAddExpense).toHaveBeenCalledTimes(1)
+      expect(mockSaveMapping).not.toHaveBeenCalled()
+    })
+
+    it('saves no shared rule when a shared save is rejected', async () => {
+      mockAddExpense.mockResolvedValueOnce(false)
+      render(<ExpenseForm />)
+
+      fireEvent.change(screen.getByLabelText(/сценарий операции/i), {
+        target: { value: 'shared_expense' },
+      })
+      fireEvent.change(screen.getByPlaceholderText(/описание/i), {
+        target: { value: 'ужин' },
+      })
+      fireEvent.change(screen.getByLabelText(/категория общего бюджета/i), {
+        target: { value: 'shared-category-1' },
+      })
+      fireEvent.change(screen.getByPlaceholderText(/сумма/i), {
+        target: { value: '1600' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: /добавить/i }))
+
+      await waitFor(() =>
+        expect(screen.getByPlaceholderText(/описание/i)).toHaveValue('ужин')
+      )
+      expect(mockAddExpense).toHaveBeenCalledTimes(1)
+      expect(mockSaveSharedMapping).not.toHaveBeenCalled()
     })
   })
 })

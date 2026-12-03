@@ -271,6 +271,60 @@ describe('shared-budget-actions', () => {
       expect(db.insert).not.toHaveBeenCalled()
     }
   )
+
+  it.each(['', '2026-10-13', '2026-10-12T00:00:00Z', 'понедельник'])(
+    'rejects creating a shared budget from week start %p before any write',
+    async (effectiveWeekStart) => {
+      const { db } = jest.requireMock('@/shared/db') as {
+        db: { select: jest.Mock; insert: jest.Mock; transaction: jest.Mock }
+      }
+
+      await expect(
+        createSharedBudget({
+          name: 'Семья',
+          initialWeeklyLimit: 10_000,
+          effectiveWeekStart,
+        })
+      ).rejects.toThrow(
+        'Начало недели должно быть понедельником в формате ГГГГ-ММ-ДД'
+      )
+      expect(db.select).not.toHaveBeenCalled()
+      expect(db.transaction).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(['', '2026-10-13'])(
+    'rejects editing a shared weekly limit from week start %p before any read',
+    async (effectiveWeekStart) => {
+      const { db } = jest.requireMock('@/shared/db') as {
+        db: { select: jest.Mock; insert: jest.Mock }
+      }
+
+      await expect(
+        setSharedWeeklyLimitForWeek('shared-1', effectiveWeekStart, 10_000)
+      ).rejects.toThrow(
+        'Начало недели должно быть понедельником в формате ГГГГ-ММ-ДД'
+      )
+      expect(db.select).not.toHaveBeenCalled()
+      expect(db.insert).not.toHaveBeenCalled()
+    }
+  )
+
+  it('rejects an 81-character shared budget name before any write', async () => {
+    const { db } = jest.requireMock('@/shared/db') as {
+      db: { select: jest.Mock; transaction: jest.Mock }
+    }
+
+    await expect(
+      createSharedBudget({
+        name: ` ${'с'.repeat(81)} `,
+        initialWeeklyLimit: 10_000,
+        effectiveWeekStart: '2026-10-12',
+      })
+    ).rejects.toThrow('Название общего бюджета не длиннее 80 символов')
+    expect(db.select).not.toHaveBeenCalled()
+    expect(db.transaction).not.toHaveBeenCalled()
+  })
 })
 
 describe('shared-budget-access getSharedCategoryForExpense', () => {

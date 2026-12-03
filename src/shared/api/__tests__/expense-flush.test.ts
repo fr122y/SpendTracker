@@ -135,6 +135,26 @@ describe('flushExpenseDeletes', () => {
     expect(mockDelete).toHaveBeenCalledWith(OWN, 'user-1')
   })
 
+  it('logs a thrown delete error and still skips the id', async () => {
+    const failure = new Error('connection terminated')
+    mockDelete.mockRejectedValueOnce(failure)
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined)
+    try {
+      const response = await flushExpenseDeletes(request({ ids: [OWN] }))
+      expect(response.status).toBe(200)
+      expect(response.body).toEqual({ deleted: [], skipped: [OWN] })
+      expect(consoleError).toHaveBeenCalledWith(
+        '[expense-flush] delete failed',
+        { id: OWN },
+        failure
+      )
+    } finally {
+      consoleError.mockRestore()
+    }
+  })
+
   it.each([5, '', null])('rejects a malformed ownerId %p', async (ownerId) => {
     const response = await flushExpenseDeletes(request({ ids: [OWN], ownerId }))
     expect(response.status).toBe(400)

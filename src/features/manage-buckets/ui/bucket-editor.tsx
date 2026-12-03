@@ -5,7 +5,7 @@ import { useState, useEffect, useRef } from 'react'
 
 import { useBucketStore } from '@/entities/bucket'
 import { useSettingsStore } from '@/entities/settings'
-import { cn, formatAmountInput } from '@/shared/lib'
+import { BUCKET_LABEL_MAX_LENGTH, cn, formatAmountInput } from '@/shared/lib'
 import { Button, ConfirmDialog, Input, LoadError, MathInput } from '@/shared/ui'
 
 import { BucketEditorSkeleton } from './bucket-editor-skeleton'
@@ -23,9 +23,6 @@ import {
 import type { AllocationBucket } from '@/shared/types'
 
 type AllocationField = 'percentage' | 'amount'
-
-/** The server rejects a longer bucket name. */
-const BUCKET_LABEL_MAX_LENGTH = 100
 
 function areBucketsEqual(
   left: AllocationBucket[],

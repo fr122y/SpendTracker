@@ -102,6 +102,10 @@ describe('shared-budget-invite-actions', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    // clearAllMocks keeps queued mockResolvedValueOnce values; drop them so
+    // one test's unused rows cannot leak into the next test.
+    dbModule.__mocks.selectLimit.mockReset()
+    dbModule.__mocks.txUpdateReturning.mockReset()
     jest.useRealTimers()
     process.env = { ...originalEnv, APP_ORIGIN: 'https://app.example.com' }
     ;(auth as jest.Mock).mockResolvedValue({ user: { id: 'user-1' } })
@@ -190,6 +194,7 @@ describe('shared-budget-invite-actions', () => {
         acceptedAt: new Date(),
       },
     ])
+    dbModule.__mocks.selectLimit.mockResolvedValueOnce([])
 
     await expect(acceptSharedBudgetInvite('raw-token')).resolves.toEqual({
       status: 'used',
@@ -255,6 +260,75 @@ describe('shared-budget-invite-actions', () => {
     await expect(getSharedBudgetInvitePreview('raw-token')).resolves.toEqual({
       status: 'duplicate-member',
       sharedBudgetName: 'Общий бюджет',
+    })
+  })
+  describe('an invite that is already accepted', () => {
+    const acceptedInvite = {
+      id: 'invite-1',
+      sharedBudgetId: 'shared-1',
+      sharedBudgetName: 'Общий бюджет',
+      archivedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+      acceptedAt: new Date(),
+    }
+
+    it('shows a member who opens it again that they already joined', async () => {
+      dbModule.__mocks.selectLimit
+        .mockResolvedValueOnce([acceptedInvite])
+        .mockResolvedValueOnce([{ sharedBudgetId: 'shared-1' }])
+
+      await expect(getSharedBudgetInvitePreview('raw-token')).resolves.toEqual({
+        status: 'duplicate-member',
+        sharedBudgetName: 'Общий бюджет',
+      })
+    })
+
+    it('still shows used to a signed-in user who is not a member', async () => {
+      dbModule.__mocks.selectLimit
+        .mockResolvedValueOnce([acceptedInvite])
+        .mockResolvedValueOnce([])
+
+      await expect(getSharedBudgetInvitePreview('raw-token')).resolves.toEqual({
+        status: 'used',
+        sharedBudgetName: 'Общий бюджет',
+      })
+    })
+
+    it('still shows used to a visitor who is not signed in', async () => {
+      ;(auth as jest.Mock).mockResolvedValueOnce(null)
+      dbModule.__mocks.selectLimit.mockResolvedValueOnce([acceptedInvite])
+
+      await expect(getSharedBudgetInvitePreview('raw-token')).resolves.toEqual({
+        status: 'used',
+        sharedBudgetName: 'Общий бюджет',
+      })
+      expect(dbModule.__mocks.selectLimit).toHaveBeenCalledTimes(1)
+    })
+
+    it('answers a repeated accept by a member with already joined', async () => {
+      dbModule.__mocks.selectLimit
+        .mockResolvedValueOnce([acceptedInvite])
+        .mockResolvedValueOnce([{ sharedBudgetId: 'shared-1' }])
+
+      await expect(acceptSharedBudgetInvite('raw-token')).resolves.toEqual({
+        status: 'duplicate-member',
+        sharedBudgetName: 'Общий бюджет',
+      })
+      expect(dbModule.__mocks.txInsertValues).not.toHaveBeenCalled()
+    })
+
+    it('answers already joined when a parallel accept by the same user won the race', async () => {
+      dbModule.__mocks.selectLimit
+        .mockResolvedValueOnce([{ ...acceptedInvite, acceptedAt: null }])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ sharedBudgetId: 'shared-1' }])
+      dbModule.__mocks.txUpdateReturning.mockResolvedValueOnce([])
+
+      await expect(acceptSharedBudgetInvite('raw-token')).resolves.toEqual({
+        status: 'duplicate-member',
+        sharedBudgetName: 'Общий бюджет',
+      })
+      expect(dbModule.__mocks.txInsertValues).not.toHaveBeenCalled()
     })
   })
 })
