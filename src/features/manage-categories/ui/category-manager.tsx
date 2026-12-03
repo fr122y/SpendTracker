@@ -35,7 +35,14 @@ import {
   useSubmitLock,
   HIDES_CALCULATOR_PROPS,
 } from '@/shared/lib'
-import { Button, ConfirmDialog, EmptyState, Input, Select } from '@/shared/ui'
+import {
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  Input,
+  LoadError,
+  Select,
+} from '@/shared/ui'
 
 import { CategoryColorPicker } from './category-color-picker'
 import { CategoryManagerSkeleton } from './category-manager-skeleton'
@@ -65,13 +72,19 @@ export function CategoryManager() {
   const [sharedCategoryPendingArchive, setSharedCategoryPendingArchive] =
     useState<SharedBudgetCategory | null>(null)
 
-  const { categories, isLoading, addCategoryIfUnique, deleteCategory } =
-    useCategoryStore((state) => ({
-      categories: state.categories,
-      isLoading: state.isLoading,
-      addCategoryIfUnique: state.addCategoryIfUnique,
-      deleteCategory: state.deleteCategory,
-    }))
+  const {
+    categories,
+    isLoading,
+    isError,
+    addCategoryIfUnique,
+    deleteCategory,
+  } = useCategoryStore((state) => ({
+    categories: state.categories,
+    isLoading: state.isLoading,
+    isError: state.isError,
+    addCategoryIfUnique: state.addCategoryIfUnique,
+    deleteCategory: state.deleteCategory,
+  }))
   const updateCategory = useUpdateCategory()
   const { data: sharedBudgets = [], isLoading: isSharedBudgetsLoading } =
     useSharedBudgets()
@@ -295,7 +308,11 @@ export function CategoryManager() {
         </button>
       </div>
 
-      {mode === 'personal' && (
+      {mode === 'personal' && isError && (
+        <LoadError>Не удалось загрузить категории.</LoadError>
+      )}
+
+      {mode === 'personal' && !isError && (
         <>
           <ul className="@container flex flex-col gap-2">
             {categories.map((category) => (
@@ -354,6 +371,10 @@ export function CategoryManager() {
             onConfirm={(targetCategoryId) => {
               if (categoryPendingDelete) {
                 deleteCategory(categoryPendingDelete.id, targetCategoryId)
+                // Saving the form now would update a category that is gone.
+                if (editingCategory?.id === categoryPendingDelete.id) {
+                  resetPersonalForm()
+                }
                 setCategoryPendingDelete(null)
               }
             }}
@@ -522,8 +543,14 @@ export function CategoryManager() {
             isConfirming={archiveSharedCategory.isPending}
             onConfirm={() => {
               if (sharedCategoryPendingArchive) {
-                archiveSharedCategory.mutate(sharedCategoryPendingArchive.id, {
-                  onSuccess: () => setSharedCategoryPendingArchive(null),
+                const archivedId = sharedCategoryPendingArchive.id
+                archiveSharedCategory.mutate(archivedId, {
+                  onSuccess: () => {
+                    setSharedCategoryPendingArchive(null)
+                    if (editingSharedCategory?.id === archivedId) {
+                      resetSharedForm()
+                    }
+                  },
                 })
               }
             }}
@@ -642,9 +669,11 @@ function DeleteCategoryDialog({
   onConfirm,
   onClose,
 }: DeleteCategoryDialogProps) {
-  const { data: expenseCount, isLoading } = useCategoryExpenseCount(
-    category?.id
-  )
+  const {
+    data: expenseCount,
+    isLoading,
+    isError,
+  } = useCategoryExpenseCount(category?.id)
   const [targetId, setTargetId] = useState('')
 
   const targets = category
@@ -657,11 +686,32 @@ function DeleteCategoryDialog({
     targets.find((item) => item.id === targetId)?.id ?? defaultTarget?.id ?? ''
 
   const hasExpenses = (expenseCount ?? 0) > 0
+  // Without a count the category may still hold expenses, so the user picks
+  // where they go instead of reading «нет операций».
+  const isCountUnavailable = isError && expenseCount === undefined
+
+  const targetSelect = (
+    <Select
+      label="Перенести в"
+      id="delete-category-target"
+      value={selectedTargetId}
+      onChange={(event) => setTargetId(event.target.value)}
+      options={targets.map((item) => ({
+        value: item.id,
+        label: `${item.emoji} ${item.name}`,
+      }))}
+    />
+  )
 
   const description = (
     <div className="flex flex-col gap-3">
       {isLoading ? (
         <p>Считаем операции…</p>
+      ) : isCountUnavailable ? (
+        <>
+          <p>Не удалось посчитать операции. Выберите, куда перенести.</p>
+          {targetSelect}
+        </>
       ) : hasExpenses ? (
         <>
           <p>
@@ -673,16 +723,7 @@ function DeleteCategoryDialog({
             ])}
             . Куда перенести?
           </p>
-          <Select
-            label="Перенести в"
-            id="delete-category-target"
-            value={selectedTargetId}
-            onChange={(event) => setTargetId(event.target.value)}
-            options={targets.map((item) => ({
-              value: item.id,
-              label: `${item.emoji} ${item.name}`,
-            }))}
-          />
+          {targetSelect}
         </>
       ) : (
         <p>В категории нет операций.</p>

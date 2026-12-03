@@ -15,7 +15,9 @@ const mockUpdateSharedCategory = jest.fn()
 const mockUpdateCategory = jest.fn()
 const mockArchiveSharedCategory = jest.fn()
 let mockIsLoading = false
+let mockIsError = false
 let mockExpenseCount: number | undefined = 0
+let mockExpenseCountError = false
 let mockCategoriesList = mockCategories
 let mockSharedBudgets = [
   {
@@ -58,8 +60,9 @@ jest.mock('@/entities/category', () => ({
   useDeleteCategory: () => ({ mutate: mockDeleteCategory, isPending: false }),
   useUpdateCategory: () => ({ mutate: mockUpdateCategory, isPending: false }),
   useCategoryExpenseCount: () => ({
-    data: mockExpenseCount,
+    data: mockExpenseCountError ? undefined : mockExpenseCount,
     isLoading: false,
+    isError: mockExpenseCountError,
   }),
   getDefaultReassignTarget: (
     categories: typeof mockCategories,
@@ -100,6 +103,7 @@ jest.mock('@/entities/category', () => ({
     selector: (state: {
       categories: typeof mockCategories
       isLoading: boolean
+      isError: boolean
       addCategoryIfUnique: jest.Mock
       deleteCategory: jest.Mock
     }) => unknown
@@ -107,6 +111,7 @@ jest.mock('@/entities/category', () => ({
     selector({
       categories: mockCategoriesList,
       isLoading: mockIsLoading,
+      isError: mockIsError,
       addCategoryIfUnique: mockAddCategoryIfUnique,
       deleteCategory: mockDeleteCategory,
     }),
@@ -169,7 +174,9 @@ describe('CategoryManager', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockIsLoading = false
+    mockIsError = false
     mockExpenseCount = 0
+    mockExpenseCountError = false
     mockCategoriesList = mockCategories
     mockAddCategoryIfUnique.mockReturnValue(true)
     mockSharedBudgets = [
@@ -209,6 +216,34 @@ describe('CategoryManager', () => {
 
     expect(screen.getByTestId('category-manager-skeleton')).toBeInTheDocument()
     expect(screen.queryByPlaceholderText(/название/i)).not.toBeInTheDocument()
+  })
+
+  it('shows a load error instead of an empty list and the add form', () => {
+    mockIsError = true
+    mockCategoriesList = []
+
+    render(<CategoryManager />)
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Не удалось загрузить категории.'
+    )
+    expect(
+      screen.queryByPlaceholderText('Название личной категории')
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /добавить личную категорию/i })
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps the shared tab working when personal categories failed', () => {
+    mockIsError = true
+    mockCategoriesList = []
+
+    render(<CategoryManager />)
+    fireEvent.click(screen.getByRole('button', { name: 'Общие' }))
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByText('Кафе')).toBeInTheDocument()
   })
 
   it('renders list of existing categories', () => {
@@ -282,6 +317,60 @@ describe('CategoryManager', () => {
       )
     ).toBeInTheDocument()
     expect(screen.queryByLabelText('Перенести в')).not.toBeInTheDocument()
+  })
+
+  it('shows an error and the target select when the count fails', () => {
+    mockExpenseCountError = true
+    render(<CategoryManager />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить Продукты' }))
+
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog).toHaveTextContent(
+      'Не удалось посчитать операции. Выберите, куда перенести.'
+    )
+    expect(dialog).not.toHaveTextContent('В категории нет операций.')
+    expect(screen.getByLabelText('Перенести в')).toHaveValue('6')
+
+    fireEvent.change(screen.getByLabelText('Перенести в'), {
+      target: { value: '2' },
+    })
+    const confirm = screen.getByRole('button', { name: 'Удалить категорию' })
+    expect(confirm).toBeEnabled()
+    fireEvent.click(confirm)
+    expect(mockDeleteCategory).toHaveBeenCalledWith('1', '2')
+  })
+
+  it('resets the edit form when the edited category is deleted', () => {
+    render(<CategoryManager />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Изменить Продукты' }))
+    expect(screen.getByDisplayValue('Продукты')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить Продукты' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить категорию' }))
+
+    expect(mockDeleteCategory).toHaveBeenCalledWith('1', '6')
+    expect(
+      screen.getByPlaceholderText('Название личной категории')
+    ).toHaveValue('')
+    expect(
+      screen.getByRole('button', { name: /добавить личную категорию/i })
+    ).toBeInTheDocument()
+  })
+
+  it('keeps the edit form when another category is deleted', () => {
+    render(<CategoryManager />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Изменить Продукты' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить Транспорт' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить категорию' }))
+
+    expect(mockDeleteCategory).toHaveBeenCalledWith('2', '6')
+    expect(screen.getByDisplayValue('Продукты')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /сохранить/i })
+    ).toBeInTheDocument()
   })
 
   it('defaults the target to «Другое» and moves expenses there', () => {
@@ -638,6 +727,30 @@ describe('CategoryManager', () => {
       'shared-category-1',
       expect.any(Object)
     )
+  })
+
+  it('resets the shared edit form when the edited category is archived', () => {
+    mockArchiveSharedCategory.mockImplementationOnce(
+      (_id: string, options?: { onSuccess?: () => void }) =>
+        options?.onSuccess?.()
+    )
+    render(<CategoryManager />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Общие' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Изменить Продукты' }))
+    expect(
+      screen.getByPlaceholderText('Название категории общего бюджета')
+    ).toHaveValue('Продукты')
+
+    fireEvent.click(screen.getAllByRole('button', { name: /архив/i })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Архивировать' }))
+
+    expect(
+      screen.getByPlaceholderText('Название категории общего бюджета')
+    ).toHaveValue('')
+    expect(
+      screen.getByRole('button', { name: /добавить категорию общего бюджета/i })
+    ).toBeInTheDocument()
   })
 
   it('shows empty state when there are no shared budgets', () => {

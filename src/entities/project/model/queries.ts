@@ -118,7 +118,10 @@ interface ProjectState {
   isLoading: boolean
   /** The first load failed: `projects` is empty because nothing was loaded. */
   isError: boolean
-  addProject: (project: Omit<Project, 'color' | 'createdAt'>) => void
+  /** Resolves to whether the project was saved; never rejects. */
+  addProject: (
+    project: Omit<Project, 'color' | 'createdAt'>
+  ) => Promise<boolean>
   deleteProject: (id: string) => void
 }
 
@@ -136,12 +139,17 @@ export function useProjectStore<T>(selector?: (state: ProjectState) => T) {
     // Cached data that failed to refresh is still shown, so only a failed
     // first load counts as an error.
     isError: isError && data === undefined,
-    addProject: (project) => {
-      addProject.mutate({
-        name: project.name,
-        budget: project.budget,
-      })
-    },
+    addProject: (project) =>
+      addProject
+        .mutateAsync({
+          name: project.name,
+          budget: project.budget,
+        })
+        .then(
+          () => true,
+          // The mutation itself rolls back and reports the failure.
+          () => false
+        ),
     deleteProject: (id) => {
       deleteProject.mutate(id)
     },

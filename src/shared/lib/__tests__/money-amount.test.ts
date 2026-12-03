@@ -53,6 +53,39 @@ describe('parseAmountInput', () => {
     )
   })
 
+  it.each([
+    ['1 500 000', 1_500_000, '1500000'],
+    ['1 500 000,25', 1_500_000.25, '1500000,25'],
+    ['500 + 50', 550, '550'],
+    [' 1 000 * 2 ', 2000, '2000'],
+    ['(1 000)*2', 2000, '2000'],
+    ['1 500 - 500', 1000, '1000'],
+  ])(
+    'accepts thousands groups and spaces around operators: %j',
+    (raw, value, display) => {
+      expect(parseAmountInput(raw)).toEqual({ ok: true, value, display })
+    }
+  )
+
+  it.each([
+    '500 50',
+    '1 50',
+    '1 5000',
+    '1500 000',
+    '1 500 00',
+    '12 345,5 6',
+    '1 500. 25',
+  ])(
+    'rejects %j: a space inside a number is not a thousands separator',
+    (raw) => {
+      expect(parseAmountInput(raw)).toEqual({
+        ok: false,
+        reason: 'format',
+        error: AMOUNT_FORMAT_ERROR,
+      })
+    }
+  )
+
   it.each(['', '   '])('reports %j as empty', (raw) => {
     expect(parseAmountInput(raw)).toEqual(
       expect.objectContaining({ ok: false, reason: 'empty' })

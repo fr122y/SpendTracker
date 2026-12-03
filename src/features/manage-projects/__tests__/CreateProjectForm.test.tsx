@@ -1,6 +1,10 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 
-import { resetFormDrafts } from '@/shared/lib/hooks/use-form-draft'
+import {
+  PERSISTED_DRAFTS_KEY,
+  persistFormDrafts,
+  resetFormDrafts,
+} from '@/shared/lib/hooks/use-form-draft'
 
 import { CreateProjectForm } from '../ui/create-project-form'
 
@@ -39,7 +43,27 @@ jest.mock('@/entities/project', () => ({
 }))
 
 // Form drafts outlive a rendered form; start every test with empty ones.
-beforeEach(() => resetFormDrafts())
+beforeEach(() => {
+  resetFormDrafts()
+  window.sessionStorage.clear()
+})
+
+function persistedDraft(): Record<string, unknown> {
+  persistFormDrafts()
+  return JSON.parse(
+    window.sessionStorage.getItem(PERSISTED_DRAFTS_KEY) ?? '{}'
+  ) as Record<string, unknown>
+}
+
+function submitProject(name: string, budget: string) {
+  fireEvent.change(screen.getByPlaceholderText(/название проекта/i), {
+    target: { value: name },
+  })
+  fireEvent.change(screen.getByPlaceholderText(/бюджет/i), {
+    target: { value: budget },
+  })
+  fireEvent.click(screen.getByRole('button', { name: /создать проект/i }))
+}
 
 describe('CreateProjectForm', () => {
   beforeEach(() => {
@@ -194,5 +218,32 @@ describe('CreateProjectForm', () => {
     expect(
       screen.getByRole('button', { name: /создать проект/i })
     ).toBeDisabled()
+  })
+  it('keeps a rejected project for the restore after sign-in', async () => {
+    mockAddProject.mockResolvedValueOnce(false)
+    render(<CreateProjectForm />)
+
+    submitProject('Отпуск', '50000')
+
+    await waitFor(() => expect(mockAddProject).toHaveBeenCalledTimes(1))
+    expect(screen.getByPlaceholderText(/название проекта/i)).toHaveValue('')
+    await waitFor(() =>
+      expect(persistedDraft()).toMatchObject({
+        'create-project:name': 'Отпуск',
+        'create-project:budget': '50000',
+      })
+    )
+  })
+
+  it('forgets a submitted project once it is saved', async () => {
+    mockAddProject.mockResolvedValueOnce(true)
+    render(<CreateProjectForm />)
+
+    submitProject('Отпуск', '50000')
+
+    await waitFor(() => expect(mockAddProject).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(persistedDraft()).toMatchObject({ 'create-project:name': '' })
+    )
   })
 })

@@ -4,6 +4,8 @@ import { X } from 'lucide-react'
 import { useEffect, useState, useTransition } from 'react'
 
 import { resendEmailVerification } from '@/shared/api'
+import { NETWORK_ERROR_MESSAGE } from '@/shared/lib/network-error'
+import { handleRequestFailure } from '@/shared/lib/session-expiry'
 
 /** Session key: a dismissed banner returns in the next browser session. */
 export const EMAIL_BANNER_DISMISSED_KEY = 'email-verification-banner-dismissed'
@@ -51,7 +53,14 @@ export function EmailVerificationBanner({
     setError('')
 
     startTransition(async () => {
-      const result = await resendEmailVerification()
+      let result: Awaited<ReturnType<typeof resendEmailVerification>>
+      try {
+        result = await resendEmailVerification()
+      } catch {
+        // A gone session leads to the login page; anything else is a network error.
+        await handleRequestFailure(() => setError(NETWORK_ERROR_MESSAGE))
+        return
+      }
 
       if (result.success) {
         setMessage(result.message)
