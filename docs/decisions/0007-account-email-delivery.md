@@ -1,4 +1,4 @@
-# 0002. Account Email Delivery
+# 0007. Account Email Delivery
 
 Date: 2026-06-22
 

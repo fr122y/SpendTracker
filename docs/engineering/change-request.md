@@ -34,19 +34,21 @@ technique.
 
 `<scope>` is required and must come from this controlled list:
 
-```text
-budget
-expense
-category
-analytics
-auth
-layout
-data
-ui
-docs
-ci
-repo
-```
+| Scope       | Use for                                                                   |
+| ----------- | ------------------------------------------------------------------------- |
+| `budget`    | Budgets, shared budgets, pockets, weekly limits, and savings plans.       |
+| `expense`   | Expense records, the expense form, and the expense log.                   |
+| `category`  | Categories and keyword mappings for auto-categorization.                  |
+| `analytics` | Charts, summaries, and analytics scopes.                                  |
+| `auth`      | Sign-in, sessions, account settings, and account email.                   |
+| `layout`    | The dashboard grid, widget placement, and page layout.                    |
+| `data`      | Schema, migrations, persistence, sync, and offline or session handling.   |
+| `ui`        | Shared UI components and styling not tied to one domain.                  |
+| `docs`      | Documentation, guides, ADRs, and OpenSpec artifacts not tied to a domain. |
+| `ci`        | GitHub Actions workflows, CI scripts, and checks.                         |
+| `repo`      | Tooling, dependencies, configs, hooks, and repository settings.           |
+
+The list is the `scope-enum` rule in `commitlint.config.cjs`.
 
 Choose the primary affected domain. For cross-cutting changes, use the primary
 domain in the title and explain the other affected areas in the Pull Request
@@ -123,7 +125,7 @@ longer in the final trailer block that `%(trailers)` reads.
   `openspec/changes/archive/` without the `YYYY-MM-DD-` date prefix. A commit
   that implements, continues, fixes, or archives work of a change names it.
 - `Change: none` marks a commit that belongs to no change. It is allowed only
-  for the types `ci`, `build`, `chore`, `docs`, `test`, and `style`. `feat`,
+  for the types `ci`, `build`, `chore`, `docs`, and `test`. `feat`,
   `fix`, `refactor`, and `perf` always name a change; a follow-up or hotfix
   names the change whose work it fixes. Create the change's proposal before
   its first commit, so the id exists when the commit is made.
