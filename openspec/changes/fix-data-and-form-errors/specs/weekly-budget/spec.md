@@ -35,3 +35,17 @@ When the list of shared budgets failed to load and no list was loaded, the share
 - **GIVEN** the shared budget section shows the load error
 - **WHEN** the user activates «Повторить» and the request succeeds
 - **THEN** the section shows the user's shared budgets
+
+### Requirement: Keep the shared budget form until it is created
+
+The form to create a shared budget MUST keep the entered name and stay open until the server confirms the creation. Only after a successful creation MUST the form clear the name and close. When the creation fails, the form MUST stay open with the entered name so the user can send it again.
+
+#### Scenario: Shared budget created
+
+- **WHEN** the user enters «Семья» and activates «Создать», and the server creates the budget
+- **THEN** the form closes and its name field is empty the next time it opens
+
+#### Scenario: Shared budget creation fails
+
+- **WHEN** the user enters «Семья» and activates «Создать», and the request fails
+- **THEN** the form stays open with «Семья» in the name field
