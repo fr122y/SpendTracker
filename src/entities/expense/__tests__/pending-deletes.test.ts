@@ -199,6 +199,45 @@ describe('deferred expense deletes', () => {
     expect(undoExpenseDelete(ID)).toBe(false)
   })
 
+  it('keeps a held toast delete out of another tab recovery until it closes', async () => {
+    jest.useFakeTimers()
+    const fetchCalls = fetchMock.mock.calls.length
+    scheduleExpenseDelete(ID, jest.fn().mockResolvedValue(undefined), 5000, {
+      ownTimer: false,
+    })
+    // The pointer holds the toast well past its 5 s.
+    await act(async () => {
+      jest.advanceTimersByTime(20_000)
+    })
+    expect(stored()[0].dueAt).toBeGreaterThan(Date.now())
+
+    // Another tab loads now: the held delete is not past due, so it is not sent.
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const otherTab = require('../model/pending-deletes')
+      otherTab.setExpenseDeletesOwner(USER_A)
+      otherTab.recoverExpenseDeletes(jest.fn(), Date.now())
+    })
+    expect(fetchMock.mock.calls.length).toBe(fetchCalls)
+    expect(undoExpenseDelete(ID)).toBe(true)
+    expect(stored()).toEqual([])
+
+    // Hiding closes the window: the entry falls due and is not renewed.
+    fetchMock.mockImplementation(() => new Promise(() => {}))
+    scheduleExpenseDelete(OTHER, jest.fn().mockResolvedValue(undefined), 5000, {
+      ownTimer: false,
+    })
+    flushExpenseDeletesOnHide(jest.fn())
+    await act(async () => {
+      jest.advanceTimersByTime(20_000)
+    })
+    expect(stored()).toEqual([
+      { id: OTHER, dueAt: expect.any(Number), ownerId: USER_A },
+    ])
+    expect(stored()[0].dueAt).toBeLessThanOrEqual(Date.now() - 20_000)
+    jest.useRealTimers()
+  })
+
   it('returns the ids each flush commits', () => {
     scheduleExpenseDelete(ID, jest.fn().mockResolvedValue(undefined), 5000, {
       ownTimer: false,

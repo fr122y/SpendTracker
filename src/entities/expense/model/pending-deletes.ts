@@ -24,7 +24,10 @@ import {
  * the undo window, so its deletes count as past due from then on.
  *
  * A delete waits either for its own timer or, with `ownTimer: false`, for
- * {@link commitExpenseDelete}: the undo toast is then the only timer.
+ * {@link commitExpenseDelete}: the undo toast is then the only timer. Such a
+ * delete renews its stored due time while it waits, since a held toast keeps
+ * the undo window open past `delayMs`: another tab's load recovery must not
+ * send it meanwhile. A tab that dies stops renewing, and the entry falls due.
  *
  * Every stored entry names the user who made it. A page only sends, resends or
  * erases the entries of its signed-in user: another user's entries stay for
@@ -38,6 +41,8 @@ interface PendingDelete {
   waiting: boolean
   /** The own timer of a waiting delete, or the commit retry after a flush. */
   timer: ReturnType<typeof setTimeout> | null
+  /** Renews the stored due time of a delete that waits for its toast. */
+  lease: ReturnType<typeof setInterval> | null
   commit: (ownerId: string | null) => Promise<unknown>
   ownerId: string | null
 }
@@ -196,10 +201,17 @@ function finish(id: string, entry: PendingDelete) {
   }
 }
 
+/** Ends the undo window of an entry: it no longer renews its due time. */
+function closeWindow(entry: PendingDelete) {
+  entry.waiting = false
+  if (entry.lease !== null) clearInterval(entry.lease)
+  entry.lease = null
+}
+
 function runCommit(id: string) {
   const entry = pending.get(id)
   if (!entry || !entry.waiting) return
-  entry.waiting = false
+  closeWindow(entry)
   startCommit(id, entry)
 }
 
@@ -222,7 +234,7 @@ function startCommit(id: string, entry: PendingDelete) {
 
 /** Commits through the Server Action on the next tick; reports its refusal. */
 function retryCommit(id: string, entry: PendingDelete) {
-  entry.waiting = false
+  closeWindow(entry)
   if (entry.timer !== null) clearTimeout(entry.timer)
   entry.timer = setTimeout(() => startCommit(id, entry), 0)
 }
@@ -268,8 +280,9 @@ export async function sendExpenseDeletes(
 /**
  * Hides the record now and commits `commit` after `delayMs` unless undone.
  * With `ownTimer: false` nothing commits on its own: the caller's undo toast
- * calls {@link commitExpenseDelete} when it closes. The stored entry falls due
- * after `delayMs` either way, for the reload recovery.
+ * calls {@link commitExpenseDelete} when it closes, and the stored entry is
+ * kept `delayMs` ahead of now until then. With its own timer the stored entry
+ * falls due after `delayMs`, for the reload recovery.
  */
 export function scheduleExpenseDelete(
   id: string,
@@ -278,8 +291,22 @@ export function scheduleExpenseDelete(
   { ownTimer = true }: { ownTimer?: boolean } = {}
 ) {
   if (pending.has(id)) return
-  const entry: PendingDelete = { waiting: true, timer: null, commit, ownerId }
-  if (ownTimer) entry.timer = setTimeout(() => runCommit(id), delayMs)
+  const entry: PendingDelete = {
+    waiting: true,
+    timer: null,
+    lease: null,
+    commit,
+    ownerId,
+  }
+  if (ownTimer) {
+    entry.timer = setTimeout(() => runCommit(id), delayMs)
+  } else {
+    entry.lease = setInterval(() => {
+      if (entry.waiting && pending.get(id) === entry) {
+        storeDelete(id, Date.now() + delayMs, entry.ownerId)
+      }
+    }, delayMs / 2)
+  }
   pending.set(id, entry)
   storeDelete(id, Date.now() + delayMs, ownerId)
   emit()
@@ -294,6 +321,7 @@ export function commitExpenseDelete(id: string) {
 export function undoExpenseDelete(id: string): boolean {
   const entry = pending.get(id)
   if (!entry || !entry.waiting) return false
+  closeWindow(entry)
   if (entry.timer !== null) clearTimeout(entry.timer)
   pending.delete(id)
   forgetStored([id], entry.ownerId)
@@ -334,7 +362,7 @@ export function flushExpenseDeletesOnHide(
     isSaved: !isPendingId(id),
   }))
   for (const { entry } of targets) {
-    entry.waiting = false
+    closeWindow(entry)
     if (entry.timer !== null) clearTimeout(entry.timer)
     entry.timer = null
   }
@@ -472,6 +500,7 @@ export function recoverExpenseDeletes(
 /** Test helper: forget waiting deletes and allow another recovery. */
 export function resetPendingExpenseDeletes() {
   for (const entry of pending.values()) {
+    closeWindow(entry)
     if (entry.timer !== null) clearTimeout(entry.timer)
   }
   pending.clear()

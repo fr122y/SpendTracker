@@ -126,8 +126,8 @@ interface SettingsState {
   isLoading: boolean
   /**
    * The first load failed: the values above are defaults, not the user's
-   * settings, so nothing may be shown or saved from them. Weekly limit
-   * setters do nothing in this state.
+   * settings, so nothing may be shown or saved from them. Every setter does
+   * nothing in this state.
    */
   isError: boolean
   setWeeklyLimit: (limit: number) => void
@@ -189,12 +189,15 @@ export function useSettingsStore<T>(selector?: (state: SettingsState) => T) {
       )
     },
     setSalaryDay: (day) => {
+      if (isError) return
       updateSettings.mutate({ salaryDay: day })
     },
     setAdvanceDay: (day) => {
+      if (isError) return
       updateSettings.mutate({ advanceDay: day })
     },
     setSalary: (salary) => {
+      if (isError) return
       updateSettings.mutate({ salary })
     },
   }

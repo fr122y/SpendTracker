@@ -174,6 +174,26 @@ describe('useSettingsStore', () => {
     expect(setWeeklyLimitForWeek).not.toHaveBeenCalled()
   })
 
+  it('saves no salary or payday while settings failed to load', async () => {
+    const { getSettings, updateSettings } = await import('@/shared/api')
+    jest.mocked(getSettings).mockRejectedValueOnce(new Error('network'))
+    const wrapper = createWrapper()
+    const { result } = renderHook(() => useSettingsStore(), { wrapper })
+
+    await waitFor(() => {
+      expect(result.current.isError).toBe(true)
+    })
+
+    await act(async () => {
+      result.current.setSalary(50000)
+      result.current.setSalaryDay(5)
+      result.current.setAdvanceDay(20)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    expect(updateSettings).not.toHaveBeenCalled()
+  })
+
   it('does not report an error after a successful load', async () => {
     const wrapper = createWrapper()
     const { result } = renderHook(() => useSettingsStore(), { wrapper })

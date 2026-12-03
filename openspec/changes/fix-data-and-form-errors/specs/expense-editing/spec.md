@@ -24,6 +24,12 @@ A delete confirmation MUST name the record by description, amount, and date. In 
 - **WHEN** the user keeps the pointer on the toast for 10 seconds and then activates «Отменить»
 - **THEN** the record reappears and no server delete happens
 
+#### Scenario: Another tab loads while the undo is held
+
+- **GIVEN** the user confirmed deleting «Обед» and keeps the pointer on the toast past 5 seconds
+- **WHEN** the app loads in another tab of the same browser and then the user activates «Отменить»
+- **THEN** the record reappears and no server delete happens
+
 #### Scenario: Close button deletes at once
 
 - **GIVEN** the user confirmed deleting «Обед»
