@@ -33,7 +33,11 @@ export function RenamePocketForm({
   const normalizedName = name.trim()
 
   const submit = async () => {
-    if (!normalizedName || normalizedName === initialName) return
+    if (!normalizedName) return
+    if (normalizedName === initialName) {
+      onDone()
+      return
+    }
     setSubmitError(null)
 
     const activePockets = pockets.filter((pocket) => !pocket.archivedAt)

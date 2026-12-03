@@ -69,19 +69,32 @@ export function useUpdateBuckets() {
 interface BucketState {
   buckets: AllocationBucket[]
   isLoading: boolean
+  /**
+   * The first load failed: `buckets` is an empty default, not the user's list.
+   * The server replaces the whole list on save, so `updateBuckets` does
+   * nothing in this state.
+   */
+  isError: boolean
   updateBuckets: (buckets: AllocationBucket[]) => void
 }
 
 export function useBucketStore(): BucketState
 export function useBucketStore<T>(selector: (state: BucketState) => T): T
 export function useBucketStore<T>(selector?: (state: BucketState) => T) {
-  const { data: buckets = [], isLoading } = useBuckets()
+  const { data, isLoading, isError: hasQueryError } = useBuckets()
   const updateBuckets = useUpdateBuckets()
+
+  // Cached buckets that failed to refresh are still the user's; only a failed
+  // first load leaves the empty default in place of the real list.
+  const isError = hasQueryError && data === undefined
+  const buckets = data ?? []
 
   const state: BucketState = {
     buckets,
     isLoading,
+    isError,
     updateBuckets: (nextBuckets) => {
+      if (isError) return
       updateBuckets.mutate(nextBuckets)
     },
   }

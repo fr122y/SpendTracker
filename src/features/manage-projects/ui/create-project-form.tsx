@@ -1,7 +1,12 @@
 'use client'
 
 import { useProjectStore } from '@/entities/project'
-import { parseAmountInput, useFormDraft, useSubmitLock } from '@/shared/lib'
+import {
+  holdSubmittedDraft,
+  parseAmountInput,
+  useFormDraft,
+  useSubmitLock,
+} from '@/shared/lib'
 import { Button, Input, MathInput } from '@/shared/ui'
 
 interface CreateProjectFormProps {
@@ -9,11 +14,13 @@ interface CreateProjectFormProps {
   onCreated?: () => void
 }
 
+const DRAFT_KEY = 'create-project'
+
 export function CreateProjectForm({ onCreated }: CreateProjectFormProps = {}) {
-  const [name, setName] = useFormDraft('create-project', 'name', '', {
+  const [name, setName] = useFormDraft(DRAFT_KEY, 'name', '', {
     input: true,
   })
-  const [budget, setBudget] = useFormDraft('create-project', 'budget', '', {
+  const [budget, setBudget] = useFormDraft(DRAFT_KEY, 'budget', '', {
     input: true,
   })
 
@@ -26,10 +33,17 @@ export function CreateProjectForm({ onCreated }: CreateProjectFormProps = {}) {
   const submit = () => {
     if (!name.trim() || !parsedBudget.ok) return
 
-    addProject({
-      id: crypto.randomUUID(),
-      name: name.trim(),
-      budget: parsedBudget.value,
+    // The form clears at once, but keeps what was submitted until the save
+    // succeeds: an expired session brings it back after sign-in.
+    const release = holdSubmittedDraft(DRAFT_KEY)
+    void Promise.resolve(
+      addProject({
+        id: crypto.randomUUID(),
+        name: name.trim(),
+        budget: parsedBudget.value,
+      })
+    ).then((saved) => {
+      if (saved !== false) release()
     })
 
     setName('')

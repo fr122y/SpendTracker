@@ -85,6 +85,22 @@ export function normalizeMoneyAmount<T>(value: T): T {
   return (typeof value === 'number' ? roundToKopecks(value) : value) as T
 }
 
+const EXPRESSION_DELIMITERS = /[+\-*/()]/
+const SPACED_NUMBER = /^\d{1,3}(?:\s\d{3})+(?:[.,]\d+)?$/
+
+/**
+ * True when a space sits inside a number but does not separate full thousands
+ * groups, as in `500 50` or `1 50`. The evaluator drops every space, so such
+ * input would silently merge two numbers. Spaces around operators and
+ * parentheses are fine.
+ */
+function hasMisplacedSpace(expression: string): boolean {
+  return expression.split(EXPRESSION_DELIMITERS).some((part) => {
+    const number = part.trim()
+    return /\s/.test(number) && !SPACED_NUMBER.test(number)
+  })
+}
+
 /**
  * Parses what a user typed into an amount field.
  *
@@ -101,7 +117,7 @@ export function parseAmountInput(
   if (trimmed === '') {
     return { ok: false, reason: 'empty', error: AMOUNT_FORMAT_ERROR }
   }
-  if (!ALLOWED_CHARACTERS.test(trimmed)) {
+  if (!ALLOWED_CHARACTERS.test(trimmed) || hasMisplacedSpace(trimmed)) {
     return { ok: false, reason: 'format', error: AMOUNT_FORMAT_ERROR }
   }
 

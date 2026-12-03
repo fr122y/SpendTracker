@@ -15,10 +15,11 @@ import {
   useSubmitLock,
   useFormDraft,
   formatMoney,
+  holdSubmittedDraft,
 } from '@/shared/lib'
 import { Button, Input, MathInput, Select } from '@/shared/ui'
 
-import type { MoneyOperationType } from '@/shared/types'
+import type { Expense, MoneyOperationType } from '@/shared/types'
 
 interface ProjectExpenseFormProps {
   projectId: string
@@ -69,6 +70,7 @@ export function ProjectExpenseForm({ projectId }: ProjectExpenseFormProps) {
   const runLocked = useSubmitLock()
   const expenses = useExpenseStore((state) => state.expenses)
   const categories = useCategoryStore((state) => state.categories)
+  const categoriesLoading = useCategoryStore((state) => state.isLoading)
   const selectedDate = useSessionStore((state) => state.selectedDate)
   const {
     categorize,
@@ -82,6 +84,12 @@ export function ProjectExpenseForm({ projectId }: ProjectExpenseFormProps) {
     label: `${category.emoji} ${category.name}`,
   }))
   const isMovement = operationType !== 'expense'
+  // A category deleted elsewhere leaves its id in the draft. While the
+  // categories load, the saved id is trusted.
+  const hasSelectedCategory =
+    !!selectedCategoryId &&
+    (categoriesLoading ||
+      categories.some((category) => category.id === selectedCategoryId))
   const projectCashOnHand =
     operationType === 'project_return'
       ? Math.max(getProjectCashOnHand(expenses, projectId), 0)
@@ -92,14 +100,28 @@ export function ProjectExpenseForm({ projectId }: ProjectExpenseFormProps) {
     parsedAmountInput.ok &&
     parsedAmountInput.value > projectCashOnHand
 
-  const resetForm = () => {
-    setDescription('')
-    setAmount('')
+  const resetCategorySelection = () => {
     setSuggestedCategoryId(null)
     setSuggestedCategoryLabel('')
     setShowCategorySelect(false)
     setSelectedCategoryId('')
     setHasManualCategoryOverride(false)
+  }
+
+  const resetForm = () => {
+    setDescription('')
+    setAmount('')
+    resetCategorySelection()
+  }
+
+  // The form clears at once for the next entry, but keeps what was submitted
+  // until the save succeeds: an expired session brings it back after sign-in.
+  const submitOperation = (expense: Expense) => {
+    const release = holdSubmittedDraft(draftKey)
+    void Promise.resolve(addExpense(expense)).then((saved) => {
+      if (saved !== false) release()
+    })
+    resetForm()
   }
 
   // Recomputed on every description change, not only on blur, so the
@@ -142,7 +164,7 @@ export function ProjectExpenseForm({ projectId }: ProjectExpenseFormProps) {
     setIsSubmitting(true)
 
     if (isMovement) {
-      addExpense({
+      submitOperation({
         id: crypto.randomUUID(),
         description: normalizedDescription,
         amount: parsedAmount,
@@ -152,8 +174,6 @@ export function ProjectExpenseForm({ projectId }: ProjectExpenseFormProps) {
         projectId,
         operationType,
       })
-
-      resetForm()
       setIsSubmitting(false)
       return
     }
@@ -188,6 +208,9 @@ export function ProjectExpenseForm({ projectId }: ProjectExpenseFormProps) {
       ? categories.find((item) => item.id === selectedCategoryId)
       : categories.find((item) => item.id === resolvedSuggestedCategoryId)
     if (!category) {
+      // The chosen or suggested category is gone: ask for a category again.
+      resetCategorySelection()
+      setShowCategorySelect(true)
       setIsSubmitting(false)
       return
     }
@@ -200,7 +223,7 @@ export function ProjectExpenseForm({ projectId }: ProjectExpenseFormProps) {
       }
     }
 
-    addExpense({
+    submitOperation({
       id: crypto.randomUUID(),
       description: normalizedDescription,
       amount: parsedAmount,
@@ -210,8 +233,6 @@ export function ProjectExpenseForm({ projectId }: ProjectExpenseFormProps) {
       projectId,
       operationType,
     })
-
-    resetForm()
     setIsSubmitting(false)
   }
 
@@ -227,7 +248,7 @@ export function ProjectExpenseForm({ projectId }: ProjectExpenseFormProps) {
     description.trim() &&
     parsedAmountInput.ok &&
     !returnExceedsCash &&
-    (isMovement || !showCategorySelect || !!selectedCategoryId)
+    (isMovement || !showCategorySelect || hasSelectedCategory)
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-3 sm:gap-4">
@@ -242,10 +263,9 @@ export function ProjectExpenseForm({ projectId }: ProjectExpenseFormProps) {
         onChange={(e) => {
           const nextType = e.target.value as MoneyOperationType
           setOperationType(nextType)
-          if (nextType !== 'expense') {
-            setShowCategorySelect(false)
-            setSuggestedCategoryId(null)
-          }
+          // A category chosen for the previous scenario must not be saved
+          // unseen or block suggestions for the new one.
+          resetCategorySelection()
         }}
         disabled={isSubmitting || isSavingMapping}
       />
@@ -295,7 +315,7 @@ export function ProjectExpenseForm({ projectId }: ProjectExpenseFormProps) {
         <Select
           aria-label="Категория"
           options={categoryOptions}
-          value={selectedCategoryId}
+          value={hasSelectedCategory ? selectedCategoryId : ''}
           onChange={(e) => {
             setSelectedCategoryId(e.target.value)
             setHasManualCategoryOverride(true)

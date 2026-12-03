@@ -14,11 +14,12 @@ const mockCategorizeShared = jest.fn()
 const mockSaveMapping = jest.fn()
 const mockSaveSharedMapping = jest.fn()
 
-const mockCategories = [
+const ALL_CATEGORIES = [
   { id: '1', name: 'Продукты', emoji: '🛒' },
   { id: '2', name: 'Транспорт', emoji: '🚕' },
   { id: '6', name: 'Другое', emoji: '📝' },
 ]
+let mockCategories = ALL_CATEGORIES
 
 let mockSharedBudgets: SharedBudget[] = [
   {
@@ -64,6 +65,7 @@ const ARCHIVED_POCKET: Pocket = {
 
 let mockPockets: Pocket[] | undefined = []
 let mockMappingsLoaded = true
+let mockSharedBudgetsLoaded = true
 let mockCategoriesLoading = false
 
 jest.mock('@/entities/expense', () => ({
@@ -104,7 +106,9 @@ jest.mock('@/entities/category', () => ({
 jest.mock('@/entities/shared-budget', () => ({
   getActiveSharedBudget: (budgets: typeof mockSharedBudgets) =>
     budgets.find((budget) => budget.isActive && !budget.archivedAt),
-  useSharedBudgets: () => ({ data: mockSharedBudgets }),
+  useSharedBudgets: () => ({
+    data: mockSharedBudgetsLoaded ? mockSharedBudgets : undefined,
+  }),
 }))
 
 jest.mock('@/entities/project', () => ({
@@ -131,6 +135,8 @@ describe('ExpenseForm', () => {
     jest.clearAllMocks()
     mockMappingsLoaded = true
     mockCategoriesLoading = false
+    mockCategories = ALL_CATEGORIES
+    mockSharedBudgetsLoaded = true
     mockPockets = []
     mockProjects = [{ id: 'project-1', name: 'Отпуск' }]
     mockExpenses = []
@@ -1223,6 +1229,190 @@ describe('ExpenseForm', () => {
 
       await waitFor(() => expect(mockAddExpense).toHaveBeenCalledTimes(1))
       expect(mockAddExpense.mock.calls[0][0].pocketId).toBeUndefined()
+    })
+  })
+  describe('saved choices that no longer exist (T-073)', () => {
+    it('drops a deleted project and blocks submit until another is chosen', async () => {
+      mockProjects = [
+        { id: 'project-1', name: 'Отпуск' },
+        { id: 'project-2', name: 'Ремонт' },
+      ]
+      const { rerender } = render(<ExpenseForm />)
+
+      fireEvent.change(screen.getByLabelText(/сценарий операции/i), {
+        target: { value: 'project_withdrawal' },
+      })
+      fireEvent.change(screen.getByLabelText(/^проект$/i), {
+        target: { value: 'project-1' },
+      })
+      fireEvent.change(screen.getByPlaceholderText(/описание/i), {
+        target: { value: 'на неделю' },
+      })
+      fireEvent.change(screen.getByPlaceholderText(/сумма/i), {
+        target: { value: '3000' },
+      })
+
+      // The project is deleted in another tab.
+      mockProjects = [{ id: 'project-2', name: 'Ремонт' }]
+      rerender(<ExpenseForm />)
+
+      expect(screen.getByLabelText(/^проект$/i)).toHaveValue('')
+      const submitButton = screen.getByRole('button', { name: /добавить/i })
+      expect(submitButton).toBeDisabled()
+      fireEvent.submit(submitButton.closest('form')!)
+      expect(mockAddExpense).not.toHaveBeenCalled()
+
+      fireEvent.change(screen.getByLabelText(/^проект$/i), {
+        target: { value: 'project-2' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: /добавить/i }))
+
+      await waitFor(() =>
+        expect(mockAddExpense).toHaveBeenCalledWith(
+          expect.objectContaining({
+            projectId: 'project-2',
+            operationType: 'project_withdrawal',
+          })
+        )
+      )
+    })
+
+    it('falls back to a personal expense when the last shared budget is archived', async () => {
+      mockCategorize.mockReturnValue({
+        found: true,
+        categoryId: '1',
+        categoryName: 'Продукты',
+        categoryEmoji: '🛒',
+      })
+      const { rerender } = render(<ExpenseForm />)
+
+      fireEvent.change(screen.getByLabelText(/сценарий операции/i), {
+        target: { value: 'shared_expense' },
+      })
+      mockSharedBudgets = []
+      rerender(<ExpenseForm />)
+
+      expect(screen.getByLabelText(/сценарий операции/i)).toHaveValue(
+        'personal_expense'
+      )
+      expect(
+        screen.queryByLabelText(/категория общего бюджета/i)
+      ).not.toBeInTheDocument()
+
+      fireEvent.change(screen.getByPlaceholderText(/описание/i), {
+        target: { value: 'молоко' },
+      })
+      fireEvent.change(screen.getByPlaceholderText(/сумма/i), {
+        target: { value: '100' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: /добавить/i }))
+
+      await waitFor(() =>
+        expect(mockAddExpense).toHaveBeenCalledWith(
+          expect.objectContaining({ category: 'Продукты' })
+        )
+      )
+      expect(mockAddExpense.mock.calls[0][0].sharedBudgetId).toBeUndefined()
+    })
+
+    it('keeps the shared scenario while shared budgets are still loading', () => {
+      const { rerender } = render(<ExpenseForm />)
+      fireEvent.change(screen.getByLabelText(/сценарий операции/i), {
+        target: { value: 'shared_expense' },
+      })
+
+      mockSharedBudgetsLoaded = false
+      rerender(<ExpenseForm />)
+      mockSharedBudgetsLoaded = true
+      rerender(<ExpenseForm />)
+
+      expect(screen.getByLabelText(/сценарий операции/i)).toHaveValue(
+        'shared_expense'
+      )
+    })
+
+    it('asks again for a manually chosen category deleted before submit', async () => {
+      render(<ExpenseForm />)
+      fireEvent.change(screen.getByPlaceholderText(/описание/i), {
+        target: { value: 'что-то' },
+      })
+      fireEvent.change(screen.getByLabelText(/категория/i), {
+        target: { value: '2' },
+      })
+      fireEvent.change(screen.getByPlaceholderText(/сумма/i), {
+        target: { value: '100' },
+      })
+
+      // The category is deleted in the category manager.
+      mockCategories = ALL_CATEGORIES.filter((category) => category.id !== '2')
+      fireEvent.change(screen.getByPlaceholderText(/сумма/i), {
+        target: { value: '150' },
+      })
+
+      expect(screen.getByLabelText(/категория/i)).toHaveValue('')
+      const submitButton = screen.getByRole('button', { name: /добавить/i })
+      expect(submitButton).toBeDisabled()
+      fireEvent.submit(submitButton.closest('form')!)
+      expect(mockAddExpense).not.toHaveBeenCalled()
+
+      fireEvent.change(screen.getByLabelText(/категория/i), {
+        target: { value: '1' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: /добавить/i }))
+
+      await waitFor(() =>
+        expect(mockAddExpense).toHaveBeenCalledWith(
+          expect.objectContaining({ category: 'Продукты', amount: 150 })
+        )
+      )
+    })
+
+    it('asks for a category when the suggested one was deleted', async () => {
+      mockCategorize.mockReturnValue({
+        found: true,
+        categoryId: '2',
+        categoryName: 'Транспорт',
+        categoryEmoji: '🚕',
+      })
+      const { rerender } = render(<ExpenseForm />)
+      fireEvent.change(screen.getByPlaceholderText(/описание/i), {
+        target: { value: 'такси' },
+      })
+      fireEvent.change(screen.getByPlaceholderText(/сумма/i), {
+        target: { value: '300' },
+      })
+
+      mockCategories = ALL_CATEGORIES.filter((category) => category.id !== '2')
+      rerender(<ExpenseForm />)
+      fireEvent.click(screen.getByRole('button', { name: /добавить/i }))
+
+      await waitFor(() =>
+        expect(screen.getByLabelText(/категория/i)).toHaveValue('')
+      )
+      expect(screen.getByRole('button', { name: /добавить/i })).toBeDisabled()
+      expect(mockAddExpense).not.toHaveBeenCalled()
+    })
+
+    it('suggests a category again after a scenario switch drops a manual choice', () => {
+      render(<ExpenseForm />)
+      const input = screen.getByPlaceholderText(/описание/i)
+      fireEvent.change(input, { target: { value: 'что-то' } })
+      fireEvent.change(screen.getByLabelText(/категория/i), {
+        target: { value: '2' },
+      })
+
+      fireEvent.change(screen.getByLabelText(/сценарий операции/i), {
+        target: { value: 'project_expense' },
+      })
+      mockCategorize.mockReturnValue({
+        found: true,
+        categoryId: '1',
+        categoryName: 'Продукты',
+        categoryEmoji: '🛒',
+      })
+      fireEvent.change(input, { target: { value: 'молоко' } })
+
+      expect(screen.getByText(/🛒 Продукты/)).toBeInTheDocument()
     })
   })
 })

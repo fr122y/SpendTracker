@@ -65,5 +65,25 @@ describe('useBucketStore', () => {
         },
       ])
     })
+    expect(result.current.isError).toBe(false)
+  })
+
+  it('reports a failed first load and saves nothing over the unknown list', async () => {
+    const { getBuckets, updateBuckets } = jest.requireMock('@/shared/api')
+    getBuckets.mockRejectedValueOnce(new Error('network'))
+    const wrapper = createWrapper()
+    const { result } = renderHook(() => useBucketStore(), { wrapper })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(result.current.buckets).toEqual([])
+
+    act(() => {
+      result.current.updateBuckets([
+        { id: '3', label: 'Резерв', percentage: 15 },
+      ])
+    })
+
+    expect(updateBuckets).not.toHaveBeenCalled()
+    expect(buckets).toHaveLength(2)
   })
 })

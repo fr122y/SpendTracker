@@ -122,7 +122,11 @@ export function ExpenseForm() {
   const categoriesLoading = useCategoryStore((state) => state.isLoading)
   const projects = useProjectStore((state) => state.projects)
   const selectedDate = useSessionStore((state) => state.selectedDate)
-  const { data: sharedBudgets = [] } = useSharedBudgets()
+  const { data: loadedSharedBudgets } = useSharedBudgets()
+  const sharedBudgets = useMemo(
+    () => loadedSharedBudgets ?? [],
+    [loadedSharedBudgets]
+  )
   const { data: pockets } = usePockets()
   const {
     categorize,
@@ -136,12 +140,20 @@ export function ExpenseForm() {
     [pockets]
   )
   const hasProjects = projects.length > 0
+  const sharedBudgetOptions = useMemo(
+    () => getSharedBudgetOptions(sharedBudgets),
+    [sharedBudgets]
+  )
   // The pocket scenario exists only while a non-archived pocket does; if the
   // last one is archived elsewhere, the form falls back to a personal expense.
-  // Project scenarios likewise exist only while the user has a project.
+  // Project scenarios likewise exist only while the user has a project, and
+  // the shared scenario only while a loaded list has an active shared budget.
   const scenario: OperationScenario =
     (chosenScenario === 'pocket_purchase' && activePockets.length === 0) ||
-    (isProjectScenario(chosenScenario) && !hasProjects)
+    (isProjectScenario(chosenScenario) && !hasProjects) ||
+    (chosenScenario === 'shared_expense' &&
+      loadedSharedBudgets !== undefined &&
+      sharedBudgetOptions.length === 0)
       ? 'personal_expense'
       : chosenScenario
   const isPocketPurchase = scenario === 'pocket_purchase'
@@ -149,10 +161,9 @@ export function ExpenseForm() {
   const selectedPocket =
     activePockets.find((pocket) => pocket.id === selectedPocketId) ??
     (activePockets.length === 1 ? activePockets[0] : undefined)
-
-  const sharedBudgetOptions = useMemo(
-    () => getSharedBudgetOptions(sharedBudgets),
-    [sharedBudgets]
+  // A project deleted elsewhere leaves its id in the draft; it is no choice.
+  const selectedProject = projects.find(
+    (project) => project.id === selectedProjectId
   )
   const selectedSharedBudget =
     sharedBudgetOptions.find(
@@ -214,11 +225,18 @@ export function ExpenseForm() {
       : 'expense'
   const isMovement = operationType !== 'expense'
   const needsProject = isProjectScenario(scenario)
+  // A personal category deleted elsewhere leaves its id in the draft. While
+  // the categories load, the saved id is trusted.
+  const hasSelectedCategory =
+    !!selectedCategoryId &&
+    (isSharedExpense ||
+      categoriesLoading ||
+      categories.some((category) => category.id === selectedCategoryId))
   const parsedAmountInput = parseAmountInput(amount)
   const parsedAmountValue = parsedAmountInput.ok ? parsedAmountInput.value : 0
   const projectCashOnHand =
-    scenario === 'project_return' && selectedProjectId
-      ? Math.max(getProjectCashOnHand(expenses, selectedProjectId), 0)
+    scenario === 'project_return' && selectedProject
+      ? Math.max(getProjectCashOnHand(expenses, selectedProject.id), 0)
       : null
   const returnExceedsCash =
     projectCashOnHand !== null &&
@@ -249,6 +267,13 @@ export function ExpenseForm() {
     setSuggestedCategoryLabel('')
     setShowCategorySelect(false)
     setSelectedCategoryId('')
+    setHasManualCategoryOverride(false)
+  }
+
+  // The chosen category no longer exists: ask for a category again.
+  const askForCategoryAgain = () => {
+    resetCategorySelection()
+    setShowCategorySelect(true)
   }
 
   // Recomputed on every description change, not only on blur, so the
@@ -307,7 +332,7 @@ export function ExpenseForm() {
     const normalizedDescription = description.trim()
     if (!normalizedDescription || !parsedAmountInput.ok) return
     const parsedAmount = parsedAmountInput.value
-    if (needsProject && !selectedProjectId) return
+    if (needsProject && !selectedProject) return
     if (returnExceedsCash) return
     if (isPocketPurchase && !selectedPocket) return
     if (isSharedExpense && !selectedSharedBudget?.id) return
@@ -322,7 +347,7 @@ export function ExpenseForm() {
         date: formatDate(selectedDate),
         category: PROJECT_MONEY_CATEGORY,
         emoji: PROJECT_MONEY_EMOJI,
-        projectId: selectedProjectId,
+        projectId: selectedProject?.id,
         operationType,
       })
 
@@ -372,6 +397,7 @@ export function ExpenseForm() {
       )
 
       if (!selectedSharedBudget || !sharedCategory) {
+        if (!sharedCategory) askForCategoryAgain()
         setIsSubmitting(false)
         return
       }
@@ -436,10 +462,8 @@ export function ExpenseForm() {
       ? categories.find((item) => item.id === selectedCategoryId)
       : categories.find((item) => item.id === resolvedSuggestedCategoryId)
     if (!category) {
-      // The suggested category is gone: let the user pick one.
-      setSuggestedCategoryId(null)
-      setSuggestedCategoryLabel('')
-      setShowCategorySelect(true)
+      // The chosen or suggested category is gone: let the user pick one.
+      askForCategoryAgain()
       setIsSubmitting(false)
       return
     }
@@ -459,7 +483,8 @@ export function ExpenseForm() {
       date: formatDate(selectedDate),
       category: category.name,
       emoji: category.emoji,
-      projectId: scenario === 'project_expense' ? selectedProjectId : undefined,
+      projectId:
+        scenario === 'project_expense' ? selectedProject?.id : undefined,
       ...(isPocketPurchase && selectedPocket
         ? { pocketId: selectedPocket.id }
         : {}),
@@ -495,12 +520,12 @@ export function ExpenseForm() {
   const isFormValid =
     description.trim() &&
     parsedAmountInput.ok &&
-    (!needsProject || !!selectedProjectId) &&
+    (!needsProject || !!selectedProject) &&
     !returnExceedsCash &&
     (!isPocketPurchase || !!selectedPocket) &&
     (!isSharedExpense ||
       (!!selectedSharedBudget?.id && !!selectedCategoryId)) &&
-    (!showCategorySelect || !!selectedCategoryId)
+    (!showCategorySelect || hasSelectedCategory)
 
   // The queued submit runs with this render's values.
   const submitRef = useRef(submit)
@@ -579,7 +604,7 @@ export function ExpenseForm() {
         <Select
           aria-label="Проект"
           options={projectOptions}
-          value={selectedProjectId}
+          value={selectedProject?.id ?? ''}
           onChange={(e) => setSelectedProjectId(e.target.value)}
           placeholder="Выберите проект"
           disabled={isSubmitting || isSavingAnyMapping}
@@ -659,7 +684,7 @@ export function ExpenseForm() {
         <Select
           aria-label="Категория"
           options={personalCategoryOptions}
-          value={selectedCategoryId}
+          value={hasSelectedCategory ? selectedCategoryId : ''}
           onChange={(e) => {
             setSelectedCategoryId(e.target.value)
             setHasManualCategoryOverride(true)

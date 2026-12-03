@@ -476,13 +476,21 @@ function SharedBudgetSection({
 
     setCreateLimitError(null)
 
-    createSharedBudget.mutate({
-      name: trimmedName,
-      initialWeeklyLimit: limit,
-      effectiveWeekStart,
-    })
-    setName('')
-    setIsCreateOpen(false)
+    // The form stays filled until the server creates the budget, so a failed
+    // request leaves the typed name for another try.
+    createSharedBudget.mutate(
+      {
+        name: trimmedName,
+        initialWeeklyLimit: limit,
+        effectiveWeekStart,
+      },
+      {
+        onSuccess: () => {
+          setName('')
+          setIsCreateOpen(false)
+        },
+      }
+    )
   }
 
   const handleSharedLimitChange = (value: string, evaluated: number | null) => {

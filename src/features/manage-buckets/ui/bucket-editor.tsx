@@ -24,6 +24,9 @@ import type { AllocationBucket } from '@/shared/types'
 
 type AllocationField = 'percentage' | 'amount'
 
+/** The server rejects a longer bucket name. */
+const BUCKET_LABEL_MAX_LENGTH = 100
+
 function areBucketsEqual(
   left: AllocationBucket[],
   right: AllocationBucket[]
@@ -61,10 +64,12 @@ export function BucketEditor() {
   const {
     buckets,
     isLoading: isBucketsLoading,
+    isError: isBucketsError,
     updateBuckets,
   } = useBucketStore((state) => ({
     buckets: state.buckets,
     isLoading: state.isLoading,
+    isError: state.isError,
     updateBuckets: state.updateBuckets,
   }))
   const {
@@ -145,6 +150,8 @@ export function BucketEditor() {
   }
 
   const persistBuckets = (nextBuckets: AllocationBucket[]) => {
+    // The server replaces the whole list: never save over an unknown one.
+    if (isBucketsError) return
     updateBuckets(
       nextBuckets.filter((bucket) => !draftIdsRef.current.has(bucket.id))
     )
@@ -235,12 +242,49 @@ export function BucketEditor() {
   }
 
   const handleLabelBlur = () => {
-    for (const bucket of localBucketsRef.current) {
-      if (draftIdsRef.current.has(bucket.id) && bucket.label.trim()) {
-        draftIdsRef.current.delete(bucket.id)
+    const savedLabels = new Map(
+      buckets.map((bucket) => [bucket.id, bucket.label])
+    )
+    let didRestoreLabel = false
+    const nextBuckets = localBucketsRef.current.map((bucket) => {
+      const label = bucket.label.trim()
+      if (draftIdsRef.current.has(bucket.id)) {
+        if (label) draftIdsRef.current.delete(bucket.id)
+        return label === bucket.label ? bucket : { ...bucket, label }
       }
-    }
-    persistBuckets(localBucketsRef.current)
+      if (!label) {
+        // A saved bucket keeps a name: an erased one returns to the saved name.
+        didRestoreLabel = true
+        return { ...bucket, label: savedLabels.get(bucket.id) ?? bucket.label }
+      }
+      return label === bucket.label ? bucket : { ...bucket, label }
+    })
+    localBucketsRef.current = nextBuckets
+    setLocalBuckets(nextBuckets)
+    if (didRestoreLabel) return
+    persistBuckets(nextBuckets)
+  }
+
+  // A cleared field is not a value: it returns to the saved one and saves
+  // nothing. MathInput commits no empty value, so the blur handles it.
+  const handleBucketFieldBlur = (
+    id: string,
+    field: AllocationField,
+    event: React.FocusEvent<HTMLInputElement>
+  ) => {
+    if (event.currentTarget.value.trim() !== '') return
+    const key = fieldKey(id, field)
+    dirtyInputsRef.current.delete(key)
+    setInputValues((previous) => {
+      const next = { ...previous }
+      delete next[key]
+      return next
+    })
+  }
+
+  const handleSalaryBlur = (event: React.FocusEvent<HTMLInputElement>) => {
+    if (isSettingsError || event.currentTarget.value.trim() !== '') return
+    setSalaryInputValue(localSalary ? formatAmountInput(localSalary) : '')
   }
 
   const handleAddBucket = () => {
@@ -328,6 +372,7 @@ export function BucketEditor() {
             id="salary-input"
             value={isSettingsError ? '' : salaryInputValue}
             onValueChange={handleSalaryChange}
+            onBlur={handleSalaryBlur}
             readOnly={isSettingsError}
             placeholder="Введите сумму"
             allowZero
@@ -336,191 +381,213 @@ export function BucketEditor() {
         </div>
       </div>
 
-      <p className="text-xs text-zinc-500">
-        Процент сохраняется. Ввод суммы пересчитывает процент для текущего
-        дохода.
-      </p>
+      {isBucketsError ? (
+        <LoadError>Не удалось загрузить накопления.</LoadError>
+      ) : (
+        <>
+          <p className="text-xs text-zinc-500">
+            Процент сохраняется. Ввод суммы пересчитывает процент для текущего
+            дохода.
+          </p>
 
-      <ul className="flex flex-col gap-2">
-        {localBuckets.map((bucket) => {
-          const amountKopecks = getBucketAmountKopecks(bucket, incomeKopecks)
-          const percentageKey = fieldKey(bucket.id, 'percentage')
-          const amountKey = fieldKey(bucket.id, 'amount')
+          <ul className="flex flex-col gap-2">
+            {localBuckets.map((bucket) => {
+              const amountKopecks = getBucketAmountKopecks(
+                bucket,
+                incomeKopecks
+              )
+              const percentageKey = fieldKey(bucket.id, 'percentage')
+              const amountKey = fieldKey(bucket.id, 'amount')
 
-          return (
-            <li
-              key={bucket.id}
-              className="flex flex-col gap-2 rounded-lg bg-zinc-800/50 p-2"
-            >
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                <Input
-                  value={bucket.label}
-                  onChange={(event) =>
-                    handleLabelChange(bucket.id, event.target.value)
-                  }
-                  onBlur={handleLabelBlur}
-                  placeholder="Название"
-                  aria-label="Название категории"
-                />
-                <Button
-                  variant="danger"
-                  onClick={() => setBucketPendingDelete(bucket)}
-                  aria-label={
-                    bucket.label
-                      ? `Удалить категорию ${bucket.label}`
-                      : 'Удалить категорию'
-                  }
-                  className="shrink-0"
+              return (
+                <li
+                  key={bucket.id}
+                  className="flex flex-col gap-2 rounded-lg bg-zinc-800/50 p-2"
                 >
-                  <Trash2 className="h-4 w-4" />
-                  <span className="hidden lg:inline">Удалить</span>
-                </Button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div className="min-w-0">
-                  <label
-                    htmlFor={`${percentageKey}-input`}
-                    className="mb-1 block text-xs text-zinc-400"
-                  >
-                    Процент
-                  </label>
-                  <div className="flex items-center gap-1">
-                    <MathInput
-                      id={`${percentageKey}-input`}
-                      aria-label={`Процент категории ${bucket.label || 'без названия'}`}
-                      value={
-                        inputValues[percentageKey] ??
-                        formatPercentage(bucket.percentage)
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                    <Input
+                      value={bucket.label}
+                      onChange={(event) =>
+                        handleLabelChange(bucket.id, event.target.value)
                       }
-                      onValueChange={(value, evaluated) =>
-                        handleBucketFieldChange(
-                          bucket.id,
-                          'percentage',
-                          value,
-                          evaluated
-                        )
-                      }
-                      placeholder="—"
-                      allowZero
-                      className="min-w-0"
+                      onBlur={handleLabelBlur}
+                      maxLength={BUCKET_LABEL_MAX_LENGTH}
+                      placeholder="Название"
+                      aria-label="Название категории"
                     />
-                    <span className="shrink-0 text-zinc-400">%</span>
-                  </div>
-                </div>
-
-                <div className="min-w-0">
-                  <label
-                    htmlFor={`${amountKey}-input`}
-                    className="mb-1 block text-xs text-zinc-400"
-                  >
-                    Сумма
-                  </label>
-                  <div className="flex items-center gap-1">
-                    <MathInput
-                      id={`${amountKey}-input`}
-                      aria-label={`Сумма категории ${bucket.label || 'без названия'}`}
-                      disabled={incomeKopecks === 0}
-                      value={
-                        inputValues[amountKey] ??
-                        formatEditableKopecks(amountKopecks)
+                    <Button
+                      variant="danger"
+                      onClick={() => setBucketPendingDelete(bucket)}
+                      aria-label={
+                        bucket.label
+                          ? `Удалить категорию ${bucket.label}`
+                          : 'Удалить категорию'
                       }
-                      onValueChange={(value, evaluated) =>
-                        handleBucketFieldChange(
-                          bucket.id,
-                          'amount',
-                          value,
-                          evaluated
-                        )
-                      }
-                      placeholder="0"
-                      allowZero
-                      className="min-w-0"
-                    />
-                    <span className="shrink-0 text-zinc-400">₽</span>
+                      className="shrink-0"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      <span className="hidden lg:inline">Удалить</span>
+                    </Button>
                   </div>
-                </div>
-              </div>
-              {incomeKopecks === 0 && (
-                <p className="text-xs text-zinc-500">
-                  Укажите месячный доход, чтобы распределять суммой.
-                </p>
-              )}
-            </li>
-          )
-        })}
-      </ul>
 
-      <ConfirmDialog
-        isOpen={Boolean(bucketPendingDelete)}
-        title="Удалить категорию бюджета?"
-        description={
-          bucketPendingDelete?.label
-            ? `Категория «${bucketPendingDelete.label}» будет удалена из распределения бюджета.`
-            : 'Категория будет удалена из распределения бюджета.'
-        }
-        confirmLabel="Удалить"
-        onConfirm={() => {
-          if (bucketPendingDelete) {
-            handleDeleteBucket(bucketPendingDelete.id)
-          }
-        }}
-        onClose={() => setBucketPendingDelete(null)}
-      />
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="min-w-0">
+                      <label
+                        htmlFor={`${percentageKey}-input`}
+                        className="mb-1 block text-xs text-zinc-400"
+                      >
+                        Процент
+                      </label>
+                      <div className="flex items-center gap-1">
+                        <MathInput
+                          id={`${percentageKey}-input`}
+                          aria-label={`Процент категории ${bucket.label || 'без названия'}`}
+                          value={
+                            inputValues[percentageKey] ??
+                            formatPercentage(bucket.percentage)
+                          }
+                          onValueChange={(value, evaluated) =>
+                            handleBucketFieldChange(
+                              bucket.id,
+                              'percentage',
+                              value,
+                              evaluated
+                            )
+                          }
+                          onBlur={(event) =>
+                            handleBucketFieldBlur(
+                              bucket.id,
+                              'percentage',
+                              event
+                            )
+                          }
+                          placeholder="—"
+                          allowZero
+                          className="min-w-0"
+                        />
+                        <span className="shrink-0 text-zinc-400">%</span>
+                      </div>
+                    </div>
 
-      {error && (
-        <p className="text-sm text-red-500" role="alert" aria-live="polite">
-          {error}
-        </p>
+                    <div className="min-w-0">
+                      <label
+                        htmlFor={`${amountKey}-input`}
+                        className="mb-1 block text-xs text-zinc-400"
+                      >
+                        Сумма
+                      </label>
+                      <div className="flex items-center gap-1">
+                        <MathInput
+                          id={`${amountKey}-input`}
+                          aria-label={`Сумма категории ${bucket.label || 'без названия'}`}
+                          disabled={incomeKopecks === 0}
+                          value={
+                            inputValues[amountKey] ??
+                            formatEditableKopecks(amountKopecks)
+                          }
+                          onValueChange={(value, evaluated) =>
+                            handleBucketFieldChange(
+                              bucket.id,
+                              'amount',
+                              value,
+                              evaluated
+                            )
+                          }
+                          onBlur={(event) =>
+                            handleBucketFieldBlur(bucket.id, 'amount', event)
+                          }
+                          placeholder="0"
+                          allowZero
+                          className="min-w-0"
+                        />
+                        <span className="shrink-0 text-zinc-400">₽</span>
+                      </div>
+                    </div>
+                  </div>
+                  {incomeKopecks === 0 && (
+                    <p className="text-xs text-zinc-500">
+                      Укажите месячный доход, чтобы распределять суммой.
+                    </p>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+
+          <ConfirmDialog
+            isOpen={Boolean(bucketPendingDelete)}
+            title="Удалить категорию бюджета?"
+            description={
+              bucketPendingDelete?.label
+                ? `Категория «${bucketPendingDelete.label}» будет удалена из распределения бюджета.`
+                : 'Категория будет удалена из распределения бюджета.'
+            }
+            confirmLabel="Удалить"
+            onConfirm={() => {
+              if (bucketPendingDelete) {
+                handleDeleteBucket(bucketPendingDelete.id)
+              }
+            }}
+            onClose={() => setBucketPendingDelete(null)}
+          />
+
+          {error && (
+            <p className="text-sm text-red-500" role="alert" aria-live="polite">
+              {error}
+            </p>
+          )}
+
+          {calculationError && (
+            <p className="text-sm text-red-500" role="alert" aria-live="polite">
+              {calculationError}
+            </p>
+          )}
+
+          {overageKopecks > 0 && (
+            <p className="text-sm text-red-400" role="alert" aria-live="polite">
+              Распределено больше дохода на {formatKopecks(overageKopecks)} ₽
+            </p>
+          )}
+
+          <div className="flex flex-col gap-3 rounded-lg border border-zinc-700 bg-zinc-900 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-0 sm:p-4">
+            <div className="flex flex-col">
+              <span className="text-xs text-zinc-400 sm:text-sm">
+                Распределено
+              </span>
+              <span className="text-base font-medium text-zinc-200 sm:text-lg">
+                {`${formatPercentage(totalPercentage)}%`}
+                <span className="ml-2 text-xs text-zinc-400 sm:text-sm">
+                  ({formatKopecks(allocation.totalKopecks)} ₽)
+                </span>
+              </span>
+            </div>
+            <div className="flex flex-col sm:text-right">
+              <span className="text-xs text-zinc-400 sm:text-sm">
+                Операции (остаток)
+              </span>
+              <span
+                className={cn(
+                  'text-base font-medium sm:text-lg',
+                  allocation.operationsKopecks < 0
+                    ? 'text-red-500'
+                    : 'text-emerald-500'
+                )}
+                aria-live="polite"
+                aria-atomic="true"
+              >
+                {`${formatPercentage(operationsPercentage)}%`}
+                <span className="ml-2 text-xs text-zinc-400 sm:text-sm">
+                  ({formatKopecks(allocation.operationsKopecks)} ₽)
+                </span>
+              </span>
+            </div>
+          </div>
+
+          <Button variant="ghost" onClick={handleAddBucket}>
+            Добавить категорию
+          </Button>
+        </>
       )}
-
-      {calculationError && (
-        <p className="text-sm text-red-500" role="alert" aria-live="polite">
-          {calculationError}
-        </p>
-      )}
-
-      {overageKopecks > 0 && (
-        <p className="text-sm text-red-400" role="alert" aria-live="polite">
-          Распределено больше дохода на {formatKopecks(overageKopecks)} ₽
-        </p>
-      )}
-
-      <div className="flex flex-col gap-3 rounded-lg border border-zinc-700 bg-zinc-900 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-0 sm:p-4">
-        <div className="flex flex-col">
-          <span className="text-xs text-zinc-400 sm:text-sm">Распределено</span>
-          <span className="text-base font-medium text-zinc-200 sm:text-lg">
-            {`${formatPercentage(totalPercentage)}%`}
-            <span className="ml-2 text-xs text-zinc-400 sm:text-sm">
-              ({formatKopecks(allocation.totalKopecks)} ₽)
-            </span>
-          </span>
-        </div>
-        <div className="flex flex-col sm:text-right">
-          <span className="text-xs text-zinc-400 sm:text-sm">
-            Операции (остаток)
-          </span>
-          <span
-            className={cn(
-              'text-base font-medium sm:text-lg',
-              allocation.operationsKopecks < 0
-                ? 'text-red-500'
-                : 'text-emerald-500'
-            )}
-            aria-live="polite"
-            aria-atomic="true"
-          >
-            {`${formatPercentage(operationsPercentage)}%`}
-            <span className="ml-2 text-xs text-zinc-400 sm:text-sm">
-              ({formatKopecks(allocation.operationsKopecks)} ₽)
-            </span>
-          </span>
-        </div>
-      </div>
-
-      <Button variant="ghost" onClick={handleAddBucket}>
-        Добавить категорию
-      </Button>
     </div>
   )
 }

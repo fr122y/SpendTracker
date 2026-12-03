@@ -49,6 +49,34 @@ export function getProjectCashBalance(
   )
 }
 
+async function lockOwnedProject(
+  transaction: ProjectTransaction,
+  { userId, projectId }: { userId: string; projectId: string },
+  strength: 'share' | 'update'
+): Promise<void> {
+  const [project] = await transaction
+    .select({ id: projects.id })
+    .from(projects)
+    .where(and(eq(projects.id, projectId), eq(projects.userId, userId)))
+    .for(strength)
+
+  if (!project) {
+    throw new Error('Project not found')
+  }
+}
+
+/**
+ * Rejects a project that is not the user's or no longer exists. The share
+ * lock keeps the project from being deleted until the transaction that links
+ * an expense to it commits.
+ */
+export async function assertProjectOwned(
+  transaction: ProjectTransaction,
+  project: { userId: string; projectId: string }
+): Promise<void> {
+  await lockOwnedProject(transaction, project, 'share')
+}
+
 /**
  * Locks the user's project row and rejects a change that would make the
  * project's cash on hand (withdrawn minus returned) negative.
@@ -67,15 +95,7 @@ export async function assertProjectCashCovers(
     delta: number
   }
 ): Promise<void> {
-  const [project] = await transaction
-    .select({ id: projects.id })
-    .from(projects)
-    .where(and(eq(projects.id, projectId), eq(projects.userId, userId)))
-    .for('update')
-
-  if (!project) {
-    throw new Error('Project not found')
-  }
+  await lockOwnedProject(transaction, { userId, projectId }, 'update')
 
   const operations = await transaction
     .select({

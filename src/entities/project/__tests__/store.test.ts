@@ -105,4 +105,40 @@ describe('useProjectStore', () => {
     })
     expect(result.current.isError).toBe(false)
   })
+  it('resolves addProject to true once the project is saved', async () => {
+    const wrapper = createWrapper()
+    const { result } = renderHook(() => useProjectStore(), { wrapper })
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+    let saved: boolean | undefined
+    await act(async () => {
+      saved = await result.current.addProject({
+        id: 'unused-local-id',
+        name: 'Проект Б',
+        budget: 5000,
+      })
+    })
+
+    expect(saved).toBe(true)
+  })
+
+  it('resolves addProject to false without rejecting when the save fails', async () => {
+    const { addProject } = await import('@/shared/api')
+    jest.mocked(addProject).mockRejectedValueOnce(new Error('unauthorized'))
+    const wrapper = createWrapper()
+    const { result } = renderHook(() => useProjectStore(), { wrapper })
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+    let saved: boolean | undefined
+    await act(async () => {
+      saved = await result.current.addProject({
+        id: 'unused-local-id',
+        name: 'Проект В',
+        budget: 5000,
+      })
+    })
+
+    expect(saved).toBe(false)
+    await waitFor(() => expect(result.current.projects).toHaveLength(0))
+  })
 })

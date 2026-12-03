@@ -19,6 +19,7 @@ jest.mock('../shared-budget-access', () => ({
 jest.mock('../project-helpers', () => ({
   ...jest.requireActual('../project-helpers'),
   assertProjectCashCovers: jest.fn(),
+  assertProjectOwned: jest.fn(),
 }))
 
 jest.mock('@/shared/db', () => {
@@ -64,6 +65,7 @@ jest.mock('@/shared/db', () => {
     },
     categories: {},
     expenses: { id: 'expense.id', userId: 'expense.userId' },
+    projects: { id: 'project.id', userId: 'project.userId' },
     sharedBudgetMembers: {},
     sharedBudgets: {},
     users: {},
@@ -73,6 +75,7 @@ jest.mock('@/shared/db', () => {
 import { addExpense, deleteExpense, updateExpense } from '../expense-actions'
 import {
   assertProjectCashCovers,
+  assertProjectOwned,
   PROJECT_RETURN_EXCEEDS_CASH_ERROR,
 } from '../project-helpers'
 
@@ -81,6 +84,150 @@ const dbModule = jest.requireMock('@/shared/db') as {
   __transaction: unknown
 }
 const assertCash = assertProjectCashCovers as jest.Mock
+const assertOwned = assertProjectOwned as jest.Mock
+
+describe('expense-actions project link', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    dbModule.__mocks.txUpdateSet.mockReturnValue({
+      where: dbModule.__mocks.txUpdateWhere,
+    })
+    dbModule.__mocks.updateSet.mockReturnValue({
+      where: dbModule.__mocks.updateWhere,
+    })
+  })
+
+  const projectExpense = {
+    description: 'краска',
+    amount: 1500,
+    date: '2026-06-15',
+    category: 'Ремонт',
+    emoji: '🔨',
+    projectId: 'project-1',
+  }
+
+  const storedExpense = {
+    userId: 'user-1',
+    amount: 1500,
+    projectId: 'project-1',
+    pocketId: null,
+    sharedBudgetId: null,
+    sharedBudgetCategoryId: null,
+    operationType: 'expense',
+    description: 'краска',
+  }
+
+  it('checks the project owner inside the insert transaction', async () => {
+    await addExpense(projectExpense)
+
+    expect(assertOwned).toHaveBeenCalledWith(dbModule.__transaction, {
+      userId: 'user-1',
+      projectId: 'project-1',
+    })
+    expect(dbModule.__mocks.txInsertValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'project-1',
+        operationType: 'expense',
+      })
+    )
+    expect(dbModule.__mocks.insertValues).not.toHaveBeenCalled()
+  })
+
+  it('stores no expense for a foreign or deleted project', async () => {
+    assertOwned.mockRejectedValueOnce(new Error('Project not found'))
+
+    await expect(addExpense(projectExpense)).rejects.toThrow(
+      'Project not found'
+    )
+    expect(dbModule.__mocks.txInsertValues).not.toHaveBeenCalled()
+    expect(dbModule.__mocks.insertValues).not.toHaveBeenCalled()
+  })
+
+  it('adds an expense without a project without a project check', async () => {
+    await addExpense({ ...projectExpense, projectId: undefined })
+
+    expect(assertOwned).not.toHaveBeenCalled()
+    expect(dbModule.__mocks.insertValues).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: null })
+    )
+  })
+
+  it('checks the new project when an expense is moved to it', async () => {
+    dbModule.__mocks.existingWhere.mockResolvedValueOnce([storedExpense])
+
+    await updateExpense('expense-1', { projectId: 'project-2' })
+
+    expect(assertOwned).toHaveBeenCalledWith(dbModule.__transaction, {
+      userId: 'user-1',
+      projectId: 'project-2',
+    })
+    expect(dbModule.__mocks.txUpdateSet).toHaveBeenCalledWith({
+      projectId: 'project-2',
+    })
+    expect(dbModule.__mocks.updateSet).not.toHaveBeenCalled()
+  })
+
+  it('does not move an expense to a foreign or deleted project', async () => {
+    dbModule.__mocks.existingWhere.mockResolvedValueOnce([storedExpense])
+    assertOwned.mockRejectedValueOnce(new Error('Project not found'))
+
+    await expect(
+      updateExpense('expense-1', { projectId: 'project-2' })
+    ).rejects.toThrow('Project not found')
+    expect(dbModule.__mocks.txUpdateSet).not.toHaveBeenCalled()
+    expect(dbModule.__mocks.updateSet).not.toHaveBeenCalled()
+  })
+
+  it('edits an expense that keeps its project without a project check', async () => {
+    dbModule.__mocks.existingWhere.mockResolvedValueOnce([storedExpense])
+
+    await updateExpense('expense-1', { projectId: 'project-1', amount: 900 })
+
+    expect(assertOwned).not.toHaveBeenCalled()
+    expect(dbModule.__mocks.updateSet).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      amount: 900,
+    })
+  })
+
+  describe('assertProjectOwned', () => {
+    const { assertProjectOwned: realAssertProjectOwned } =
+      jest.requireActual<typeof import('../project-helpers')>(
+        '../project-helpers'
+      )
+
+    function fakeTransaction(rows: Array<{ id: string }>) {
+      const lock = jest.fn().mockResolvedValue(rows)
+      const transaction = {
+        select: () => ({ from: () => ({ where: () => ({ for: lock }) }) }),
+      }
+      return { lock, transaction }
+    }
+
+    it('holds a share lock on the own project row', async () => {
+      const { lock, transaction } = fakeTransaction([{ id: 'project-1' }])
+
+      await expect(
+        realAssertProjectOwned(transaction as never, {
+          userId: 'user-1',
+          projectId: 'project-1',
+        })
+      ).resolves.toBeUndefined()
+      expect(lock).toHaveBeenCalledWith('share')
+    })
+
+    it('rejects a project the user does not own or that is gone', async () => {
+      const { transaction } = fakeTransaction([])
+
+      await expect(
+        realAssertProjectOwned(transaction as never, {
+          userId: 'user-1',
+          projectId: 'project-9',
+        })
+      ).rejects.toThrow('Project not found')
+    })
+  })
+})
 
 describe('expense-actions project cash on hand', () => {
   beforeEach(() => {
