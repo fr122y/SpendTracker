@@ -33,7 +33,7 @@ command against a database.
    relative to the merge.
 
 `npm run db:push` bypasses the migration ledger; it is in
-[Protected operations](protected-operations.md). `npm run db:generate` is not used: `drizzle/meta` holds snapshots only
+[Protected operations](protected-operations.md). There is no generate script: `drizzle/meta` holds snapshots only
 for 0000 and 0001, so `drizzle-kit generate` would diff against a stale schema.
 
 ## Writing A Migration

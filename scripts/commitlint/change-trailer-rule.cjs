@@ -19,7 +19,7 @@ const path = require('node:path')
 const RULE_NAME = 'change-trailer'
 const NONE = 'none'
 /** Commit types that may use `Change: none`. */
-const NONE_TYPES = ['ci', 'build', 'chore', 'docs', 'test', 'style']
+const NONE_TYPES = ['ci', 'build', 'chore', 'docs', 'test']
 
 const CHANGE_LINE = /^Change:/
 const CHANGE_TRAILER = /^Change: ([a-z0-9][a-z0-9-]*)$/

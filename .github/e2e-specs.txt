@@ -1,4 +1,6 @@
-# Playwright spec files gated by the `e2e` check against the Vercel Preview.
+# Playwright spec files gated by the `e2e` check. The check runs them against a
+# production build served inside the GitHub Actions runner, never against a
+# Vercel deployment.
 #
 # One repo-relative path per line. Blank lines and lines starting with `#` are
 # ignored. Every listed file must exist, and none of its tests may be skipped.

@@ -17,8 +17,10 @@ export const VIEWPORTS = {
 } as const
 
 /**
- * Remote target for the e2e suite, e.g. a Vercel Preview deployment.
- * When set, Playwright tests that URL and does not start a local dev server.
+ * Remote target for a one-off local debug run of a single spec, e.g. a Vercel
+ * Preview deployment. When set, Playwright tests that URL and does not start a
+ * local dev server. The suite itself never runs against Vercel: see
+ * docs/engineering/testing.md.
  */
 const remoteBaseURL = process.env.PLAYWRIGHT_BASE_URL
 

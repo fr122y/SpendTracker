@@ -9,7 +9,6 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "db:generate": "drizzle-kit generate",
     "db:migrate": "node scripts/db-migrate.mjs",
     "db:backfill:layout": "node scripts/backfill-layout-config.mjs",
     "db:backfill:keywords": "node scripts/backfill-keyword-mappings.mjs",

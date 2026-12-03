@@ -156,7 +156,7 @@ export function buildUnknownSummary(unknown) {
     'Each id must be an existing change: `openspec/changes/<id>/` on the base',
     'branch or in this pull request, or',
     '`openspec/changes/archive/YYYY-MM-DD-<id>/`. Use `Change: none` only for',
-    'ci, build, chore, docs, test, and style commits.',
+    'ci, build, chore, docs, and test commits.',
     '',
     ...unknown.map((id) => `- \`Change: ${id}\``),
     '',
