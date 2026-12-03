@@ -18,6 +18,8 @@ let mockIsLoading = false
 let mockIsError = false
 let mockExpenseCount: number | undefined = 0
 let mockExpenseCountError = false
+let mockExpenseCountFetching = false
+let mockExpenseCountKeepsData = false
 let mockCategoriesList = mockCategories
 let mockSharedBudgets = [
   {
@@ -60,8 +62,12 @@ jest.mock('@/entities/category', () => ({
   useDeleteCategory: () => ({ mutate: mockDeleteCategory, isPending: false }),
   useUpdateCategory: () => ({ mutate: mockUpdateCategory, isPending: false }),
   useCategoryExpenseCount: () => ({
-    data: mockExpenseCountError ? undefined : mockExpenseCount,
+    data:
+      mockExpenseCountError && !mockExpenseCountKeepsData
+        ? undefined
+        : mockExpenseCount,
     isLoading: false,
+    isFetching: mockExpenseCountFetching,
     isError: mockExpenseCountError,
   }),
   getDefaultReassignTarget: (
@@ -177,6 +183,8 @@ describe('CategoryManager', () => {
     mockIsError = false
     mockExpenseCount = 0
     mockExpenseCountError = false
+    mockExpenseCountFetching = false
+    mockExpenseCountKeepsData = false
     mockCategoriesList = mockCategories
     mockAddCategoryIfUnique.mockReturnValue(true)
     mockSharedBudgets = [
@@ -339,6 +347,41 @@ describe('CategoryManager', () => {
     expect(confirm).toBeEnabled()
     fireEvent.click(confirm)
     expect(mockDeleteCategory).toHaveBeenCalledWith('1', '2')
+  })
+
+  it('waits for a fresh count instead of showing the cached one', () => {
+    mockExpenseCount = 0
+    mockExpenseCountFetching = true
+    render(<CategoryManager />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить Продукты' }))
+
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog).toHaveTextContent('Считаем операции…')
+    expect(dialog).not.toHaveTextContent('В категории нет операций.')
+    const confirm = screen.getByRole('button', { name: /Удалить категорию/ })
+    expect(confirm).toBeDisabled()
+    fireEvent.click(confirm)
+    expect(mockDeleteCategory).not.toHaveBeenCalled()
+  })
+
+  it('treats a failed recount as unknown even with a cached count', () => {
+    mockExpenseCount = 0
+    mockExpenseCountError = true
+    mockExpenseCountKeepsData = true
+    render(<CategoryManager />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить Продукты' }))
+
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog).toHaveTextContent(
+      'Не удалось посчитать операции. Выберите, куда перенести.'
+    )
+    expect(dialog).not.toHaveTextContent('В категории нет операций.')
+    expect(screen.getByLabelText('Перенести в')).toHaveValue('6')
+    expect(
+      screen.getByRole('button', { name: 'Удалить категорию' })
+    ).toBeEnabled()
   })
 
   it('resets the edit form when the edited category is deleted', () => {

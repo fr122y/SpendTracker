@@ -671,9 +671,12 @@ function DeleteCategoryDialog({
 }: DeleteCategoryDialogProps) {
   const {
     data: expenseCount,
-    isLoading,
+    isFetching,
     isError,
   } = useCategoryExpenseCount(category?.id)
+  // A reopened dialog refetches while the cache still holds the old count, so
+  // the dialog waits for the fresh number instead of showing the cached one.
+  const isCounting = isFetching
   const [targetId, setTargetId] = useState('')
 
   const targets = category
@@ -686,9 +689,10 @@ function DeleteCategoryDialog({
     targets.find((item) => item.id === targetId)?.id ?? defaultTarget?.id ?? ''
 
   const hasExpenses = (expenseCount ?? 0) > 0
-  // Without a count the category may still hold expenses, so the user picks
-  // where they go instead of reading «нет операций».
-  const isCountUnavailable = isError && expenseCount === undefined
+  // Without a fresh count the category may still hold expenses, so the user
+  // picks where they go instead of reading «нет операций». A cached count
+  // left over from an earlier opening is not fresh.
+  const isCountUnavailable = isError
 
   const targetSelect = (
     <Select
@@ -705,7 +709,7 @@ function DeleteCategoryDialog({
 
   const description = (
     <div className="flex flex-col gap-3">
-      {isLoading ? (
+      {isCounting ? (
         <p>Считаем операции…</p>
       ) : isCountUnavailable ? (
         <>
@@ -742,9 +746,9 @@ function DeleteCategoryDialog({
       }
       description={description}
       confirmLabel="Удалить категорию"
-      isConfirming={isLoading}
+      isConfirming={isCounting}
       onConfirm={() => {
-        if (isLoading || !selectedTargetId) return
+        if (isCounting || !selectedTargetId) return
         onConfirm(selectedTargetId)
         setTargetId('')
       }}
