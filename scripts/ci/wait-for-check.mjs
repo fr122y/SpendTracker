@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Waits for the E2E check of a Pull Request or commit and says what
-// state it is really in, judging by the job steps. See "Waiting For CI" in
-// docs/engineering/agent-workflow.md.
+// state it is really in, judging by the job steps. See
+// docs/engineering/ci-wait.md.
 //
 // Usage: npm run ci:wait -- <pr-number|sha> [--workflow NAME]
 //   [--expected 8] [--timeout 40] [--interval 60] [--rerun] [--once] [--json]

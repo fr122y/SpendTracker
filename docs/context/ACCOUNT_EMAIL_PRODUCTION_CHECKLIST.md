@@ -57,7 +57,7 @@ environment.
 - Check inbox, spam, and promotions tabs for Gmail or other strict mailbox
   providers.
 - If a message lands in spam, mark it as not spam during manual QA and inspect
-  Resend logs for delivery status once `T-022` webhooks exist.
+  the delivery events stored by the Resend webhook.
 
 ## Current Limits
 

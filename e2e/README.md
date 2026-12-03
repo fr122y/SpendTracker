@@ -74,7 +74,7 @@ the mobile accordion, then delete the operations and archive the pocket.
 Requirements:
 
 - `E2E_USER_EMAIL` and `E2E_USER_PASSWORD` - credentials of an existing
-  email/password user. Without them the scenario is skipped.
+  email/password user. Without them the run fails.
 - A database with the current schema, including the pockets tables, reachable
   through the app's usual `DATABASE_URL`. The user needs at least one category.
 - Use a disposable account: the run may save one keyword mapping for the
@@ -165,5 +165,4 @@ npx playwright install-deps
 
 - Never rely on pre-existing account data; clean up what a test creates
 - Use Russian placeholders and button text for assertions
-- Server Action falls back to "Другое" category without AI keys
 - 10 second timeouts for async operations
