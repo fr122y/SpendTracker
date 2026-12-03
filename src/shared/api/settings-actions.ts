@@ -84,10 +84,18 @@ export async function getSettings(): Promise<Settings> {
     .where(eq(weeklyBudgetLimits.userId, userId))
     .orderBy(asc(weeklyBudgetLimits.effectiveWeekStart))
 
-  const weeklyLimits =
-    persistedWeeklyLimits.length > 0
-      ? persistedWeeklyLimits
-      : [{ effectiveWeekStart: BASELINE_WEEK_START, amount: row.weeklyLimit }]
+  // Seeding writes no baseline row, so a new user's history starts at the
+  // first change. `user_settings.weeklyLimit` is never rewritten after
+  // seeding, so it is the limit of every week before that change.
+  const hasBaseline = persistedWeeklyLimits.some(
+    (limit) => limit.effectiveWeekStart === BASELINE_WEEK_START
+  )
+  const weeklyLimits = hasBaseline
+    ? persistedWeeklyLimits
+    : [
+        { effectiveWeekStart: BASELINE_WEEK_START, amount: row.weeklyLimit },
+        ...persistedWeeklyLimits,
+      ]
 
   return {
     ...row,
@@ -178,20 +186,31 @@ export async function updateSettings(data: UpdateSettingsInput): Promise<void> {
         settingsData.salary as number
       )
 
-      await tx
+      const updated = await tx
         .update(userSettings)
         .set(settingsData)
         .where(eq(userSettings.userId, userId))
+        .returning({ userId: userSettings.userId })
+      assertSettingsRowUpdated(updated)
     })
   } else if (Object.keys(settingsData).length > 0) {
-    await db
+    const updated = await db
       .update(userSettings)
       .set(settingsData)
       .where(eq(userSettings.userId, userId))
+      .returning({ userId: userSettings.userId })
+    assertSettingsRowUpdated(updated)
   }
 
   if (weeklyLimit !== undefined && weeklyLimitWeekStart !== undefined) {
     await setWeeklyLimitForWeek(weeklyLimitWeekStart, weeklyLimit)
+  }
+}
+
+/** An update that matched no row would otherwise report a save that never happened. */
+function assertSettingsRowUpdated(rows: unknown[]): void {
+  if (rows.length === 0) {
+    throw new Error('Settings row not found')
   }
 }
 

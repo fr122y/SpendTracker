@@ -9,11 +9,17 @@ jest.mock('drizzle-orm', () => ({
 }))
 
 jest.mock('@/shared/db', () => {
+  const updateReturning = jest.fn()
   const mocks = {
     currentSettings: jest.fn(),
     legacyBuckets: jest.fn(),
-    txUpdateSet: jest.fn(() => ({ where: jest.fn() })),
-    directUpdateSet: jest.fn(() => ({ where: jest.fn() })),
+    updateReturning,
+    txUpdateSet: jest.fn(() => ({
+      where: jest.fn(() => ({ returning: updateReturning })),
+    })),
+    directUpdateSet: jest.fn(() => ({
+      where: jest.fn(() => ({ returning: updateReturning })),
+    })),
   }
   let transactionSelectCount = 0
   const allocationBuckets = {
@@ -77,6 +83,7 @@ describe('updateSettings legacy allocation compatibility', () => {
       legacyBuckets: jest.Mock
       txUpdateSet: jest.Mock
       directUpdateSet: jest.Mock
+      updateReturning: jest.Mock
     }
   }
 
@@ -84,6 +91,7 @@ describe('updateSettings legacy allocation compatibility', () => {
     jest.clearAllMocks()
     dbModule.__mocks.currentSettings.mockResolvedValue([{ salary: 80_000 }])
     dbModule.__mocks.legacyBuckets.mockResolvedValue([])
+    dbModule.__mocks.updateReturning.mockResolvedValue([{ userId: 'user-1' }])
     ;(auth as jest.Mock).mockResolvedValue({ user: { id: 'user-1' } })
   })
 
@@ -154,6 +162,23 @@ describe('updateSettings legacy allocation compatibility', () => {
     expect(dbModule.__mocks.directUpdateSet).not.toHaveBeenCalled()
   })
 
+  it('fails instead of reporting success when no settings row was updated', async () => {
+    dbModule.__mocks.updateReturning.mockResolvedValueOnce([])
+
+    await expect(updateSettings({ salaryDay: 15 })).rejects.toThrow(
+      'Settings row not found'
+    )
+  })
+
+  it('fails the salary transaction when no settings row was updated', async () => {
+    dbModule.__mocks.currentSettings.mockResolvedValueOnce([])
+    dbModule.__mocks.updateReturning.mockResolvedValueOnce([])
+
+    await expect(updateSettings({ salary: 50_000 })).rejects.toThrow(
+      'Settings row not found'
+    )
+  })
+
   it('accepts payday 31 for every month', async () => {
     await updateSettings({ advanceDay: 31 })
 
@@ -171,6 +196,7 @@ describe('updateSettings field whitelist', () => {
       legacyBuckets: jest.Mock
       txUpdateSet: jest.Mock
       directUpdateSet: jest.Mock
+      updateReturning: jest.Mock
     }
   }
   const extraKeys = {
@@ -184,6 +210,7 @@ describe('updateSettings field whitelist', () => {
     jest.clearAllMocks()
     dbModule.__mocks.currentSettings.mockResolvedValue([{ salary: 80_000 }])
     dbModule.__mocks.legacyBuckets.mockResolvedValue([])
+    dbModule.__mocks.updateReturning.mockResolvedValue([{ userId: 'user-1' }])
     ;(auth as jest.Mock).mockResolvedValue({ user: { id: 'user-1' } })
   })
 
