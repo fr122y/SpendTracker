@@ -19,9 +19,16 @@
 - [x] 4.1 `npx jest src/features/layout-editor src/widgets/dashboard-grid`, `npm run validate` и `npm run spec:check` проходят.
 - [ ] 4.2 Preview (desktop): разделитель в обе крайние точки — ни одна колонка не у́же 15%, нет горизонтальной прокрутки; виджет, брошенный на второе место другой колонки, стоит вторым. `layout_config.config`: сумма ширин 100, ни одной ширины меньше 15, порядок как на экране. Прежняя раскладка восстановлена.
 
-## 5. Показатели, калькулятор и лишние записи (следующий PR)
+## 5. Показатели, калькулятор и лишние записи (PR `task/t074-display-and-calculator`)
 
-- [ ] 5.1 Задачи и spec delta добавит PR `task/t074-display-and-calculator`: `session-and-connectivity`, `savings-calculator`, `weekly-budget`, `spending-analysis`.
+- [x] 5.1 Spec delta: `session-and-connectivity`, `savings-calculator`, `weekly-budget` (на тексте `fix-data-and-form-errors`, все его сценарии сохранены), `spending-analysis`.
+- [x] 5.2 Недельный бюджет: процент выше 100 при перерасходе; ссылка-приглашение не пропадает при смене лимита того же общего бюджета; уход из поля личного и общего лимита без изменения не отправляет запрос. Тесты: `npx jest src/widgets/weekly-budget`.
+- [x] 5.3 Журнал: итог дня по выбранному «Личные/Общие»; фильтр без операций показывает сообщение о фильтре и «Сбросить фильтр». Тесты: `npx jest src/widgets/expense-log`.
+- [x] 5.4 Анализ и график: исчезнувшая выбранная группа названий не опустошает детали; скруглён только верхний ненулевой сегмент столбца (чистая функция с тестом); описание страницы в `src/app/layout.tsx` на русском. Тесты: `npx jest src/widgets/analysis src/widgets/dynamics-chart`.
+- [x] 5.5 «Данные обновлены» только при активных запросах; доход и название категории дохода без изменения не сохраняются. Тесты: `npx jest src/providers src/features/manage-buckets`.
+- [x] 5.6 Калькулятор: `−(2+3)` = −5, `−` перед значением, `0÷0` «деление на 0», результат вне диапазона копеек — «—» без экспоненты после `=`; `-(5)` в поле суммы по-прежнему отклоняется. Тесты: `npx jest src/shared/lib/__tests__/math-eval.test.ts src/shared/lib/__tests__/money-amount.test.ts src/features/calculator`.
+- [x] 5.7 `npm run validate` и `npm run spec:check` проходят.
+- [ ] 5.8 Preview: перерасход недели — процент выше 100; итог журнала следует «Личные/Общие»; фильтр без строк — сообщение и сброс; столбцы графика без выемок; калькулятор `−(2+3)` = −5, `0÷0` «деление на 0»; описание вкладки на русском. `weekly_budget_limit`, `allocation_bucket`, `user_settings.salary`: после фокуса и ухода без изменения нет нового ряда и не меняется `updatedAt`, во вкладке Network нет запроса Server Action.
 
 ## 6. Мёртвый код (PR владельца)
 
