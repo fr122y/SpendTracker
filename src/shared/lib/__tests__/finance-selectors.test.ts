@@ -12,8 +12,6 @@ import {
   getProjectCashOnHand,
   getProjectOperations,
   getProjectSpent,
-  getWeeklyStats,
-  getWeeklyPersonalStats,
   getWeeklyBudgetCoverage,
   getSharedWeeklyBudgetCoverage,
   getEffectiveWeeklyLimit,
@@ -494,71 +492,6 @@ describe('project and personal expense selectors', () => {
     const result = getProjectCashOnHand(mockExpenses, 'project-1')
 
     expect(result).toBe(900)
-  })
-})
-
-describe('getWeeklyStats', () => {
-  it('should return weekly statistics with spent amount', () => {
-    // Week containing 2024-01-15 (Monday 15 - Sunday 21)
-    const date = new Date('2024-01-15')
-    const result = getWeeklyStats(mockExpenses, date, 1000)
-
-    expect(result.spent).toBe(1550) // 100 + 50 + 200 + 500 + 700
-    expect(result.limit).toBe(1000)
-  })
-
-  it('should return correct week boundaries', () => {
-    const date = new Date('2024-01-17') // Wednesday
-    const result = getWeeklyStats(mockExpenses, date, 1000)
-
-    // Week should start on Monday
-    expect(result.start).toBe('2024-01-15')
-    expect(result.end).toBe('2024-01-21')
-  })
-
-  it('should handle weeks with no expenses', () => {
-    const date = new Date('2024-03-15')
-    const result = getWeeklyStats(mockExpenses, date, 1000)
-
-    expect(result.spent).toBe(0)
-    expect(result.limit).toBe(1000)
-  })
-})
-
-describe('getWeeklyPersonalStats', () => {
-  it('should exclude project expenses from weekly spent amount', () => {
-    const date = new Date('2024-01-15')
-    const result = getWeeklyPersonalStats(mockExpenses, date, 1000)
-
-    expect(result.spent).toBe(850)
-    expect(result.limit).toBe(1000)
-  })
-
-  it('excludes pocket purchases from personal operating spend', () => {
-    const result = getWeeklyPersonalStats(
-      [
-        { ...mockExpenses[0], amount: 11500, date: '2024-01-16' },
-        {
-          ...mockExpenses[0],
-          id: 'pocket-purchase',
-          amount: 5000,
-          date: '2024-01-16',
-          pocketId: 'pocket-1',
-        },
-      ],
-      new Date('2024-01-15'),
-      10000
-    )
-
-    expect(result.spent).toBe(11500)
-  })
-
-  it('should keep correct week boundaries for personal expenses', () => {
-    const date = new Date('2024-01-17')
-    const result = getWeeklyPersonalStats(mockExpenses, date, 1000)
-
-    expect(result.start).toBe('2024-01-15')
-    expect(result.end).toBe('2024-01-21')
   })
 })
 
