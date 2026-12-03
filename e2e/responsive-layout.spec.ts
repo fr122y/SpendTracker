@@ -4,6 +4,7 @@ import { journalForm, openJournal, TIMEOUT } from './utils/expenses'
 import { test, expect } from './utils/test'
 import {
   getViewportCategory,
+  expectLayoutForViewport,
   expectNoHorizontalScroll,
   expectVisibleColumns,
   expectWidgetVisible,
@@ -42,6 +43,7 @@ test.describe('Responsive Layout Tests', () => {
 
     test('should have no horizontal scroll on mobile', async ({ page }) => {
       await page.setViewportSize({ width: 375, height: 667 })
+      await expectLayoutForViewport(page, 375)
       await expectNoHorizontalScroll(page)
     })
 
@@ -73,6 +75,7 @@ test.describe('Responsive Layout Tests', () => {
 
     test('should have no horizontal scroll on tablet', async ({ page }) => {
       await page.setViewportSize({ width: 768, height: 1024 })
+      await expectLayoutForViewport(page, 768)
       await expectNoHorizontalScroll(page)
     })
 
@@ -117,6 +120,7 @@ test.describe('Responsive Layout Tests', () => {
 
     test('should have no horizontal scroll on desktop', async ({ page }) => {
       await page.setViewportSize({ width: 1920, height: 1080 })
+      await expectLayoutForViewport(page, 1920)
       await expectNoHorizontalScroll(page)
     })
   })
