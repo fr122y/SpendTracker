@@ -93,12 +93,7 @@ src/
 
 Outside `src/`: `drizzle/` (SQL migrations), `openspec/` (specs and changes), `e2e/` (Playwright), `scripts/` (migration and backfill scripts), `docs/` (context, decisions, engineering workflow).
 
-**Layer rules:**
-
-- `entities` → no dependencies on features/widgets
-- `features` → can use entities + shared
-- `widgets` → can use entities, features, shared (not other widgets)
-- `shared` → no business logic, no upper-layer dependencies
+Layer rules and import direction: [Architecture](docs/engineering/architecture.md).
 
 ## State Management
 
@@ -169,28 +164,27 @@ npm run dev          # Start dev server at http://localhost:3000
 
 ## Scripts
 
-| Command                        | Description                                         |
-| ------------------------------ | --------------------------------------------------- |
-| `npm run dev`                  | Start Next.js dev server                            |
-| `npm run build`                | Production build                                    |
-| `npm run start`                | Start production server                             |
-| `npm run validate`             | Typecheck + Lint + Tests (run before a PR)          |
-| `npm run spec:check`           | Strict validation of OpenSpec specs and changes     |
-| `npm run test`                 | Run unit tests (Jest)                               |
-| `npm run test:watch`           | Run tests in watch mode                             |
-| `npm run test:e2e`             | Run E2E tests (Playwright)                          |
-| `npm run typecheck`            | TypeScript check (no emit)                          |
-| `npm run lint`                 | ESLint check (zero warnings)                        |
-| `npm run format`               | Prettier format                                     |
-| `npm run format:check`         | Prettier check                                      |
-| `npm run db:generate`          | Generate a SQL migration from the Drizzle schema    |
-| `npm run db:migrate`           | Apply pending migrations (`scripts/db-migrate.mjs`) |
-| `npm run db:push`              | Push the schema directly with drizzle-kit           |
-| `npm run db:studio`            | Open Drizzle Studio                                 |
-| `npm run db:backfill:layout`   | Backfill dashboard layout config                    |
-| `npm run db:backfill:keywords` | Backfill keyword mappings                           |
+| Command                        | Description                                                                                                     |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`                  | Start Next.js dev server                                                                                        |
+| `npm run build`                | Production build                                                                                                |
+| `npm run start`                | Start production server                                                                                         |
+| `npm run validate`             | Typecheck + Lint + Tests (run before a PR)                                                                      |
+| `npm run spec:check`           | Strict validation of OpenSpec specs and changes                                                                 |
+| `npm run test`                 | Run unit tests (Jest)                                                                                           |
+| `npm run test:watch`           | Run tests in watch mode                                                                                         |
+| `npm run test:e2e`             | Run E2E tests (Playwright)                                                                                      |
+| `npm run typecheck`            | TypeScript check (no emit)                                                                                      |
+| `npm run lint`                 | ESLint check (zero warnings)                                                                                    |
+| `npm run format`               | Prettier format                                                                                                 |
+| `npm run format:check`         | Prettier check                                                                                                  |
+| `npm run db:migrate`           | Apply pending migrations (`scripts/db-migrate.mjs`)                                                             |
+| `npm run db:push`              | Owner only: bypasses the migration ledger; see [Protected operations](docs/engineering/protected-operations.md) |
+| `npm run db:studio`            | Open Drizzle Studio                                                                                             |
+| `npm run db:backfill:layout`   | Backfill dashboard layout config                                                                                |
+| `npm run db:backfill:keywords` | Backfill keyword mappings                                                                                       |
 
-For agent work, use the [repository workflow](docs/engineering/agent-workflow.md).
+For agent work, start with [AGENTS.md](AGENTS.md) and the [change flow](docs/engineering/change-flow.md).
 The vault task register owns task status; OpenSpec changes hold scoped
 requirements and implementation checklists.
 

@@ -1,100 +1,54 @@
-# Repository Guidelines
+# SmartSpend Tracker
 
-Guidance for agents working on SmartSpend Tracker. This file is the single
-entry point for agent instructions: it holds the rules every change needs and
-points to the guides that hold the rest.
+Personal finance tracker with a Russian user interface: Next.js App Router on
+Vercel, Server Actions, Drizzle on Supabase Postgres, TanStack Query, Reatom,
+Jest, and Playwright. This file holds the rules every change needs; the guides
+in `docs/engineering/` hold the rest.
 
-## Read Before Related Work
+## Always
 
-- [Agent Workflow](docs/engineering/agent-workflow.md) — before any
-  non-trivial change: scope control, planning, testing rules, and the full
-  OpenSpec sequence.
-- [Protected Operations](docs/engineering/protected-operations.md) — before
-  touching a database, a deployment, secrets, CI, hooks, or repository and
-  platform settings: which environment holds which data, how schema changes
-  reach production, and which operations need a direct owner command.
-- [Pull Requests And Commit History](docs/engineering/change-request.md) —
-  before writing a commit message or opening a Pull Request: title format,
-  scopes, `Change:` and `Refs:` trailers, and description structure.
-- [Code Review](docs/engineering/code-review.md) — before reporting
-  non-trivial work ready: the checklist for reviewing the full diff.
-- [Reatom](docs/engineering/reatom.md) — before writing or reviewing Reatom
-  code: the v1000 API and the obsolete v3/v4 forms.
-- [Slice README](docs/engineering/slice-readme.md) — when creating a slice or
-  changing its public API, state, or dependencies.
-- [Platform Settings](docs/engineering/platform-settings.md) — when the owner
-  asks to configure GitHub.
+- One logical change per `task/<name>` branch and Pull Request. The owner
+  merges. Report unrelated discoveries instead of fixing them.
+- A direct owner command for that exact action comes first for: a merge, a
+  deploy, a workflow dispatch, anything that reaches the production database,
+  secrets, platform settings, and a file matched by
+  `.github/protected-paths.txt`.
+- Automated tests run against a local server or the CI runner. Vercel
+  deployments, Preview included, take short manual checks only: test bursts
+  exhaust the Hobby CPU quota and pause every function for 30 days.
+- The development database holds real account data. Keep its rows out of
+  commits, logs, fixtures, and reports.
+- A schema change is a hand-written SQL file in `drizzle/`, applied with
+  `npm run db:migrate`.
+- Secrets live in server-side environment variables, outside `NEXT_PUBLIC_`.
+- Every commit ends with one `Change:` trailer; the format is in
+  [Commit convention](docs/engineering/change-request.md).
+- Run `npm run validate` before reporting work ready, and
+  `npm run spec:check` when `openspec/` changed. Report each check as passed,
+  failed, not run, or blocked.
+- Removing or skipping a test goes in its own Pull Request.
 
-## Repository Workflow
+## Read When
 
-- Before changing behavior, read the relevant code, tests, contracts, local
-  instructions, and targeted Git history.
-- Keep each change scoped to one logical outcome. Report unrelated discoveries
-  separately.
-- Work on a scoped branch with the `task/` prefix and open a Pull Request. The
-  owner merges.
-- Run `npm run validate` for application changes and `npm run spec:check` when
-  OpenSpec artifacts change. State any check that was skipped and why.
-- Commit meaningful changes unless the owner asks for work in progress.
-- Wait for CI with `npm run ci:wait -- <pr> --rerun` (`--` passes the flags to
-  the script); see
-  [Waiting For CI](docs/engineering/agent-workflow.md#waiting-for-ci).
-
-## OpenSpec
-
-- The vault task register owns project tasks and their status. An OpenSpec
-  change describes one scoped piece of work; its `tasks.md` is that change's
-  execution checklist.
-- Substantive changes to observable behavior, APIs, schemas, security, or
-  architecture start with `$openspec-propose` and are implemented with
-  `$openspec-apply-change`.
-- Substantive work that leaves requirements unchanged still gets a change with
-  `skip_specs: true`. Typo, formatting, and mechanical fixes proceed without
-  one.
-- Archive a change with `$openspec-archive-change` in a separate follow-up
-  after the Pull Request is merged and checks are confirmed.
-- Every commit ends with exactly one trailer line `Change: <change-id>` naming
-  an existing OpenSpec change (including the archive commit), or
-  `Change: none` for `ci`, `build`, `chore`, `docs`, `test`, and `style`
-  commits that belong to no change. `feat`, `fix`, `refactor`, and `perf`
-  always name a change; a follow-up or hotfix names the change it fixes.
-  commitlint enforces this; see
-  [Trailers](docs/engineering/change-request.md#trailers).
-
-## Architecture
-
-The codebase follows Feature-Sliced Design in `src/`: `app`, `_pages`,
-`widgets`, `features`, `entities`, `shared`, `providers`. Imports go from
-higher to lower layers: `app/_pages -> widgets -> features -> entities ->
-shared`.
-
-- Global client state uses Reatom (`@reatom/react`), not React Context.
-- Async and server state uses TanStack Query. Every user-visible mutation is
-  optimistic: `onMutate`, rollback in `onError`, refetch in `onSettled`.
-- Backend and AI integration uses Server Actions (`'use server'`). The three
-  existing API Routes are callbacks for the auth framework, the Vercel cron,
-  and the email provider webhook, plus the keepalive flush of deferred
-  expense deletes (ADR 0003); a new API Route is an architecture change.
-- An operation on an optimistic record awaits its stored id through
-  `src/shared/lib/pending-ids.ts`; never send a `temp-` id to the server.
-- Secrets stay server-side in environment variables, never under
-  `NEXT_PUBLIC_`.
-- UI that depends on `localStorage` loads through `next/dynamic` with
-  `{ ssr: false }`.
-- Drag and drop uses the native HTML5 API.
-- The user interface is in Russian.
-
-## Naming And Tests
-
-- Components are `PascalCase` (`ExpenseCard`), files are `kebab-case`
-  (`expense-card.tsx`), stores are named `use[Entity]Store`.
-- Prefer TDD: write or update the test before the implementation.
-- Unit and UI tests live in `__tests__` as `*.test.ts(x)`; end-to-end tests
-  live in `e2e/` as `*.spec.ts`.
-
-## Documentation
-
-- Keep compact durable context in `docs/context/`.
-- Keep architecture and design decisions in `docs/decisions/`.
-- Update `docs/context/OPEN_QUESTIONS.md` when assumptions or unresolved
-  issues appear.
+- [Architecture](docs/engineering/architecture.md) — adding a slice, a widget,
+  an API Route, or an import that crosses a layer.
+- [Forms and actions](docs/engineering/forms-and-actions.md) — writing a form
+  or a Server Action, or sending an email.
+- [Money and dates](docs/engineering/money-and-dates.md) — code parses,
+  stores, rounds, or displays an amount or a date.
+- [Database](docs/engineering/database.md) — changing the schema, writing a
+  migration, or running a command against a database.
+- [State and data](docs/engineering/state-and-data.md) — writing a query or
+  mutation hook, an optimistic update, or Reatom code.
+- [Testing](docs/engineering/testing.md) — writing or changing a Jest test or
+  an e2e spec.
+- [Change flow](docs/engineering/change-flow.md) — starting a non-trivial
+  change: scope, plan, and the OpenSpec sequence.
+- [Commit convention](docs/engineering/change-request.md) — writing a commit
+  message or opening a Pull Request.
+- [Protected operations](docs/engineering/protected-operations.md) — touching
+  a deployment, secrets, CI, hooks, or repository and platform settings.
+- [Waiting for CI](docs/engineering/ci-wait.md) — waiting for the checks of a
+  Pull Request.
+- [Decisions](docs/decisions/) — changing what an ADR decided, or making a
+  durable architecture decision.
