@@ -48,7 +48,7 @@ The project follows [Feature-Sliced Design](https://feature-sliced.design/) with
 src/
 ├── app/                # Next.js App Router: dashboard, login, account,
 │                       # password reset, email verification, invite pages,
-│                       # api/ route handlers (auth, cron, Resend webhook)
+│                       # api/ route handlers (auth, cron, Resend webhook, flush-deletes)
 ├── middleware.ts       # Redirects unauthenticated requests to /login
 ├── _pages/             # Page compositions (dashboard)
 ├── entities/           # Business models, query hooks & stores
@@ -66,7 +66,7 @@ src/
 │   ├── auth/           # Sign-in, registration, password reset forms
 │   ├── manage-*/       # Features for categories, projects, buckets, pockets
 │   ├── layout-editor/  # Dashboard drag-drop customization
-│   ├── mobile-widget-*/# Mobile widget list, accordion, modal
+│   ├── mobile-widget-*/# Mobile widget accordion
 │   ├── widget-registry/# Widget metadata registry
 │   └── month-picker/   # Month selection modal
 ├── widgets/            # Composite dashboard blocks
@@ -97,18 +97,18 @@ Layer rules and import direction: [Architecture](docs/engineering/architecture.m
 
 ## State Management
 
-PostgreSQL is the source of truth. Entities read and write it through Server Actions wrapped in TanStack Query hooks; user-visible mutations use optimistic updates with rollback. Reatom holds only ephemeral UI state. Nothing is persisted in localStorage.
+PostgreSQL is the source of truth. Entities read and write it through Server Actions wrapped in TanStack Query hooks; user-visible mutations use optimistic updates with rollback. Reatom holds only ephemeral UI state. `localStorage` keeps two things: the calculator state and the queue of deferred expense deletes (ADR 0003).
 
-| Hook                     | Backing            | Purpose                  |
-| ------------------------ | ------------------ | ------------------------ |
-| `useExpenseStore`        | Database           | Expense records          |
-| `useCategoryStore`       | Database           | Expense categories       |
-| `useKeywordMappingStore` | Database           | Keyword mappings         |
-| `useProjectStore`        | Database           | Projects                 |
-| `useBucketStore`         | Database           | Allocation buckets       |
-| `useSettingsStore`       | Database           | Financial settings       |
-| `useLayoutStore`         | Database           | Dashboard layout         |
-| `useSessionStore`        | Reatom (ephemeral) | Selected date, view date |
+| Hook                     | Backing            | Purpose            |
+| ------------------------ | ------------------ | ------------------ |
+| `useExpenseStore`        | Database           | Expense records    |
+| `useCategoryStore`       | Database           | Expense categories |
+| `useKeywordMappingStore` | Database           | Keyword mappings   |
+| `useProjectStore`        | Database           | Projects           |
+| `useBucketStore`         | Database           | Allocation buckets |
+| `useSettingsStore`       | Database           | Financial settings |
+| `useLayoutStore`         | Database           | Dashboard layout   |
+| `useSessionStore`        | Reatom (ephemeral) | Selected date      |
 
 Pockets and shared budgets expose query/mutation hooks directly (`usePockets`, `useSharedBudgets`, …); see [State and data](docs/engineering/state-and-data.md).
 
@@ -191,10 +191,10 @@ requirements and implementation checklists.
 ## Testing
 
 - **Unit tests:** Jest + React Testing Library, `__tests__` folders in each FSD slice
-- **E2E tests:** Playwright with 9 spec files covering dashboard, expenses, layout, responsive design, mobile forms, touch targets, and viewport handling
+- **E2E tests:** Playwright specs in `e2e/`; the list CI runs is `.github/e2e-specs.txt` (see [Testing](docs/engineering/testing.md))
 - **Coverage threshold:** 70% (branches, functions, lines, statements)
 - **Viewports tested:** mobile (small/medium/large), tablet (small/large), desktop, desktop large
-- **Browsers:** Chromium, Firefox, WebKit
+- **Browsers:** CI runs Chromium; Firefox and WebKit projects exist for local runs
 
 ## Design System
 

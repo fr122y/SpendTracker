@@ -19,5 +19,5 @@ gets its own numbered Markdown file with context, decision, and consequences.
 ## Consequences
 
 - Important decisions are discoverable without scanning chat history.
-- Follow-up work can reference decision files from the task ledger.
+- Follow-up work can reference decision files from the vault task register.
 - Small implementation details do not need ADRs.
