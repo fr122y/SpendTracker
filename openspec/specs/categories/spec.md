@@ -8,7 +8,7 @@
 
 ### Requirement: Delete a personal category with expense reassignment
 
-При удалении личной категории система MUST перенести все личные операции пользователя с этой категорией (без общего бюджета, включая операции карманов и проектов) в выбранную пользователем категорию: имя и эмодзи операции MUST стать именем и эмодзи целевой категории. Перенос и удаление MUST выполняться атомарно. Правила автокатегоризации удаляемой категории MUST удаляться. Целевая категория MUST принадлежать пользователю и отличаться от удаляемой; последнюю оставшуюся категорию MUST NOT быть возможно удалить. Операции общих бюджетов и других пользователей MUST NOT изменяться.
+При удалении личной категории система MUST перенести все личные операции пользователя с этой категорией (без общего бюджета, включая операции карманов и проектов) в выбранную пользователем категорию: имя и эмодзи операции MUST стать именем и эмодзи целевой категории. Перенос и удаление MUST выполняться атомарно. Правила автокатегоризации удаляемой категории MUST удаляться. Целевая категория MUST принадлежать пользователю и отличаться от удаляемой; последнюю оставшуюся категорию MUST NOT быть возможно удалить. Операции общих бюджетов и других пользователей MUST NOT изменяться. Диалог удаления MUST показывать актуальное число операций категории. Если число операций получить не удалось, диалог MUST показать текст ошибки и выбор целевой категории, а кнопка удаления MUST оставаться активной. Если удаляемая категория открыта в форме изменения, после удаления форма MUST вернуться к добавлению новой категории.
 
 #### Scenario: Confirm deletion of a category with expenses
 
@@ -34,6 +34,18 @@
 - **WHEN** целевая категория чужая, отсутствует или совпадает с удаляемой, или удаляется последняя категория
 - **THEN** сервер отклоняет запрос и ничего не меняет
 - **AND** кнопка удаления недоступна, когда осталась одна категория
+
+#### Scenario: Operation count unavailable
+
+- **WHEN** пользователь нажимает «Удалить», и запрос числа операций завершается ошибкой
+- **THEN** диалог показывает «Не удалось посчитать операции…» и выбор целевой категории вместо «В категории нет операций.»
+- **AND** кнопка удаления активна, и после подтверждения операции категории относятся к выбранной целевой категории
+
+#### Scenario: Deleting the category being edited resets the edit form
+
+- **GIVEN** пользователь открыл категорию «Кафе» в форме изменения
+- **WHEN** пользователь удаляет «Кафе»
+- **THEN** форма возвращается к «Добавить личную категорию» с пустым именем
 
 ### Requirement: Rename a category and change its emoji
 
@@ -119,3 +131,23 @@ The category list MUST show as much of a category name as fits on one line, trun
 - **WHEN** the category list is shown
 - **THEN** «Изменить» and «Удалить» are under the name
 - **AND** the name takes at least half of the row width
+
+### Requirement: Add a category with the rename rules
+
+The server MUST check a new personal category with the same rules as a rename: the name MUST be trimmed, MUST NOT be empty, MUST NOT exceed 40 characters and MUST be unique without regard to case among the user's categories; the emoji MUST be exactly one grapheme. A rejected category MUST NOT be stored. The category MUST be stored and returned with the trimmed name.
+
+#### Scenario: Name with spaces around it
+
+- **WHEN** the user adds the category « Хобби »
+- **THEN** the category is stored and shown as «Хобби»
+
+#### Scenario: Duplicate name in another case
+
+- **GIVEN** the user has the category «Хобби»
+- **WHEN** a client adds the category «хобби»
+- **THEN** the server rejects it and no second category is stored
+
+#### Scenario: Empty name or several emoji
+
+- **WHEN** a client adds a category with a name of spaces only, or with the emoji «🍕🍔»
+- **THEN** the server rejects it and no category is stored
