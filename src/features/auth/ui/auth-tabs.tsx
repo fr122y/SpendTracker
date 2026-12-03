@@ -14,22 +14,10 @@ import { RegisterForm } from './register-form'
 
 type AuthTab = 'signin' | 'register'
 
-function getAuthErrorMessage(errorParam: string | null): string {
-  if (errorParam === 'OAuthAccountNotLinked') {
-    return 'Для этого email используйте тот же способ входа, что и раньше.'
-  }
-
-  return ''
-}
-
 export function AuthTabs() {
   const [activeTab, setActiveTab] = useState<AuthTab>('signin')
   const searchParams = useSearchParams()
 
-  const authErrorMessage = useMemo(
-    () => getAuthErrorMessage(searchParams.get('error')),
-    [searchParams]
-  )
   const resetSuccessMessage = useMemo(() => {
     if (searchParams.get('reset') === 'success') {
       return 'Пароль обновлён. Войдите с новым паролем.'
@@ -87,7 +75,6 @@ export function AuthTabs() {
           ) : null}
           <CredentialsSignInForm
             callbackUrl={callbackUrl}
-            defaultError={authErrorMessage}
             onSwitchToRegister={() => setActiveTab('register')}
           />
         </>

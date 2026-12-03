@@ -9,7 +9,7 @@
 ## 2. Страница входа
 
 - [x] 2.1 Unit: `AuthTabs` не показывает кнопку Google и разделитель «или» ни на вкладке входа, ни на вкладке регистрации (тест переписан, число тестов прежнее).
-- [x] 2.2 `AuthTabs` не рендерит `SignInButton` и не знает ошибку `UseCredentialsSignIn`.
+- [x] 2.2 `AuthTabs` не рендерит `SignInButton` и не знает ошибки `UseCredentialsSignIn` и `OAuthAccountNotLinked`.
 
 ## 3. Документация и спецификация
 
