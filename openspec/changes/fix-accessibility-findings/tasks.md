@@ -2,15 +2,15 @@
 
 ## 1. Диалоги
 
-- [x] 1.1 Unit: `useFocusTrap` — Tab на последнем элементе переводит на первый, Shift+Tab на первом — на последний, при выключении фокус возвращается на запомненный элемент, если тот в документе.
-- [x] 1.2 `src/shared/lib/hooks/use-focus-trap.ts`; диалог деталей «Анализа» переходит на хук с `enabled: !isEditorOpen`.
+- [x] 1.1 Unit: `useFocusTrap` — Tab на последнем элементе переводит на первый, Shift+Tab на первом — на последний, при закрытии фокус возвращается на запомненный элемент, если тот в документе, иначе на контейнер ловушки ниже; `paused` оставляет Tab браузеру.
+- [x] 1.2 `src/shared/lib/hooks/use-focus-trap.ts`; диалог деталей «Анализа» переходит на хук с `paused: editingExpenseId !== null` и `returnFocusRef: triggerRef`.
 - [x] 1.3 Редактор операции: Tab и Shift+Tab ходят по кругу, после закрытия фокус на кнопке строки; тесты в `ExpenseEditDialog.test.tsx`.
 - [x] 1.4 `ConfirmDialog`: Tab по кругу, фокус возвращается на открывшую кнопку, во время подтверждения фокус в диалоге; тесты в `confirm-dialog.test.tsx`.
 
 ## 2. Поля и выбор цвета
 
 - [x] 2.1 `Input` и `Select`: `aria-invalid` и `aria-describedby` на ошибку, `role="alert"` у ошибки `Select`; тесты.
-- [x] 2.2 `ProgressBar`: имя из подписи, `aria-valuenow` не выше максимума, `aria-valuetext` при превышении; ожидание в `progress-bar.test.tsx` переписано, тесты добавлены.
+- [x] 2.2 `ProgressBar`: имя из подписи или `aria-label`, `aria-valuenow` не выше максимума, `aria-valuetext` с долей в процентах при превышении; ожидание в `progress-bar.test.tsx` переписано, тесты добавлены.
 - [x] 2.3 Выбор цвета категории: перемещаемый `tabIndex` и стрелки по кругу, Home и End; тесты в `category-color-picker.test.tsx`.
 
 ## 3. Календарь, шапка, недельный бюджет

@@ -26,13 +26,15 @@ export const ProgressBar = forwardRef<HTMLDivElement, ProgressBarProps>(
   ) => {
     const labelId = useId()
     const isOverBudget = value > max
-    // ARIA requires aria-valuenow within [min, max]; the real value goes to
-    // aria-valuetext so an overspend is still announced.
+    // ARIA requires aria-valuenow within [min, max]; the real share goes to
+    // aria-valuetext so an overspend is still announced. The bar does not
+    // know the unit of its values: a caller with money passes aria-valuetext
+    // built with formatMoney.
     const valueNow = Math.min(Math.max(value, 0), max)
-    const valueText =
-      ariaValueText ?? (isOverBudget ? `${value} из ${max}` : undefined)
     const percentage = Math.min((value / max) * 100, 100)
     const displayPercentage = Math.round((value / max) * 100)
+    const valueText =
+      ariaValueText ?? (isOverBudget ? `${displayPercentage}%` : undefined)
 
     return (
       <div ref={ref} className={cn('w-full', className)} {...props}>

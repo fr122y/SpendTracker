@@ -4,7 +4,7 @@
 
 ### Requirement: Keep keyboard focus inside the edit dialog
 
-While the operation editor is open, Tab and Shift+Tab MUST move focus only between the editor's controls, wrapping from the last control to the first and from the first to the last. When the editor closes by saving, cancelling, or Escape, focus MUST return to the control that opened it if that control is still on the page. An editor opened from the analysis category details MUST own Tab and Escape while it is open; after it closes, focus MUST return into the details dialog and stay inside it.
+While the operation editor is open, Tab and Shift+Tab MUST move focus only between the editor's controls, wrapping from the last control to the first and from the first to the last. When the editor closes by saving, cancelling, or Escape, focus MUST return to the control that opened it if that control is still on the page. An editor opened from the analysis category details MUST own Tab and Escape while it is open; after it closes, focus MUST return into the details dialog and stay inside it: on the row that opened the editor if that row is still shown, otherwise on the details dialog itself.
 
 #### Scenario: Tab wraps inside the editor
 
@@ -25,3 +25,9 @@ While the operation editor is open, Tab and Shift+Tab MUST move focus only betwe
 - **WHEN** the user presses Tab on the last control of the editor
 - **THEN** focus moves to the first control of the editor, not into the details dialog
 - **AND** after the editor closes, focus is on that row inside the details dialog
+
+#### Scenario: Edited row leaves the category details
+
+- **GIVEN** the user opened the editor from a row of the analysis category details
+- **WHEN** the user saves a change that moves the operation out of that category
+- **THEN** the editor closes and focus is on the details dialog, not on the page body

@@ -159,6 +159,30 @@ describe('useFocusTrap', () => {
     ).not.toThrow()
   })
 
+  it('moves focus into the dialog below when its opener is gone', () => {
+    function Harness({ inner, withRow }: { inner: boolean; withRow: boolean }) {
+      return (
+        <Trap label="Внешнее">
+          {withRow && <button type="button">Строка</button>}
+          {inner && (
+            <Trap label="Внутреннее">
+              <TwoButtons />
+            </Trap>
+          )}
+        </Trap>
+      )
+    }
+    const { rerender } = render(<Harness inner={false} withRow />)
+    screen.getByRole('button', { name: 'Строка' }).focus()
+    rerender(<Harness inner withRow />)
+    screen.getByRole('button', { name: 'Первая' }).focus()
+    rerender(<Harness inner withRow={false} />)
+
+    rerender(<Harness inner={false} withRow={false} />)
+
+    expect(screen.getByRole('dialog', { name: 'Внешнее' })).toHaveFocus()
+  })
+
   it('leaves Tab alone while paused', () => {
     render(
       <Trap paused>
