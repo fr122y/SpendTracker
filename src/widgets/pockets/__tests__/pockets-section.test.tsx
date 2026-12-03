@@ -18,6 +18,7 @@ const mockPockets: Pocket[] = [
 const mockBudget = { pocketId: 'pocket-1', period: '2026-01', budget: 1000 }
 let mockPocketListLoading = false
 let mockPocketListError = false
+let mockPocketListMissing = false
 let mockExpensesLoading = false
 let mockExpensesError = false
 let mockMonthBudget: PocketMonthBudget | null | undefined = mockBudget
@@ -89,7 +90,8 @@ let mockExpenses = [...initialMockExpenses]
 jest.mock('@/entities/pocket', () => ({
   ...jest.requireActual('@/entities/pocket/model/hints'),
   usePockets: () => ({
-    data: mockPocketListLoading ? undefined : mockPockets,
+    data:
+      mockPocketListLoading || mockPocketListMissing ? undefined : mockPockets,
     isLoading: mockPocketListLoading,
     isError: mockPocketListError,
   }),
@@ -215,6 +217,7 @@ describe('PocketsSection', () => {
     jest.clearAllMocks()
     mockPocketListLoading = false
     mockPocketListError = false
+    mockPocketListMissing = false
     mockExpensesLoading = false
     mockExpensesError = false
     mockMonthBudget = mockBudget
@@ -273,6 +276,19 @@ describe('PocketsSection', () => {
 
     expect(mockUsePocketMonthBudget).toHaveBeenCalledWith('pocket-1', '2026-01')
     expect(screen.getByTestId('pockets-skeleton')).toBeInTheDocument()
+  })
+
+  it('shows a load error instead of an empty list when the first load fails', () => {
+    mockPocketListError = true
+    mockPocketListMissing = true
+    render(<PocketsSection />)
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Не удалось загрузить карманы.'
+    )
+    expect(
+      screen.queryByRole('button', { name: /Создать карман/ })
+    ).not.toBeInTheDocument()
   })
 
   it('keeps cached list content when its background refresh fails', () => {

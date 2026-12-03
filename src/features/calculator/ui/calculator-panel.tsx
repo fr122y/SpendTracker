@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useBucketStore } from '@/entities/bucket'
 import { useSettingsStore } from '@/entities/settings'
 import { cn, formatKopecks } from '@/shared/lib'
-import { Skeleton } from '@/shared/ui'
+import { LoadError, Skeleton } from '@/shared/ui'
 
 import {
   displayToken,
@@ -139,15 +139,21 @@ export function CalculatorPanel({ onClose }: CalculatorPanelProps) {
 
   const salary = useSettingsStore((settings) => settings.salary)
   const isSettingsLoading = useSettingsStore((settings) => settings.isLoading)
+  const isSettingsError = useSettingsStore((settings) => settings.isError)
   const buckets = useBucketStore((store) => store.buckets)
   const isBucketsLoading = useBucketStore((store) => store.isLoading)
 
   // Until both sources load, salary and buckets are placeholders; offering
   // them as chips would insert a value that silently changes later.
   const isValuesLoading = isSettingsLoading || isBucketsLoading
-  const values = isValuesLoading ? [] : buildSavingsValues(salary, buckets)
+  // A failed settings load leaves the default salary 0 in place of the real
+  // income: chips built from it would insert wrong amounts.
+  const values =
+    isValuesLoading || isSettingsError
+      ? []
+      : buildSavingsValues(salary, buckets)
   const amounts: Amounts =
-    isValuesLoading || values.length === 0
+    values.length === 0
       ? null
       : new Map(values.map((value) => [value.id, value.kopecks]))
 
@@ -309,6 +315,12 @@ export function CalculatorPanel({ onClose }: CalculatorPanelProps) {
             />
           ))}
         </div>
+      )}
+
+      {!isValuesLoading && isSettingsError && (
+        <LoadError>
+          Не удалось загрузить настройки: значения из «Накоплений» недоступны.
+        </LoadError>
       )}
 
       {values.length > 0 && (

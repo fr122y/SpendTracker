@@ -29,7 +29,13 @@ import {
   isTempId,
   formatAmountInput,
 } from '@/shared/lib'
-import { Button, ConfirmDialog, EmptyState, MathInput } from '@/shared/ui'
+import {
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  LoadError,
+  MathInput,
+} from '@/shared/ui'
 
 import {
   formatPocketCurrency as formatCurrency,
@@ -446,14 +452,7 @@ export function PocketsSection() {
   if (isLoading || areExpensesLoading) return <PocketsSkeleton />
 
   if ((isError && !pocketsData) || (areExpensesError && !expensesData)) {
-    return (
-      <p
-        role="alert"
-        className="rounded-lg border border-red-900/60 p-4 text-sm text-red-300"
-      >
-        Не удалось загрузить карманы.
-      </p>
-    )
+    return <LoadError>Не удалось загрузить карманы.</LoadError>
   }
 
   return (

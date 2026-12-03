@@ -22,6 +22,7 @@ import {
 } from '@/shared/lib/pending-ids'
 
 import {
+  commitExpenseDelete,
   ExpenseDeleteNotOwnedError,
   flushExpenseDeletes,
   flushExpenseDeletesOnHide,
@@ -243,12 +244,23 @@ export const EXPENSE_DELETE_UNDO_MS = 5000
 export const EXPENSE_DELETED_TOAST = 'Расход удалён'
 export const EXPENSE_DELETE_UNDO_LABEL = 'Отменить'
 
+function expenseDeleteToastId(id: string) {
+  return `expense-delete-${id}`
+}
+
+/** Removes the undo toasts of deletes that were just committed. */
+function dismissExpenseDeleteToasts(ids: readonly string[]) {
+  for (const id of ids) toast.dismiss(expenseDeleteToastId(id))
+}
+
 /**
- * Delete with an undo toast. The record is hidden at once and the server
- * delete runs after {@link EXPENSE_DELETE_UNDO_MS} unless the user undoes it.
- * Waiting deletes are committed right away when the page is hidden or the
- * owning component unmounts, and are kept in storage until the server confirms
- * them, so none is lost to a reload or a closed tab.
+ * Delete with an undo toast. The record is hidden at once; the toast is the
+ * only timer: the server delete runs when it closes by itself (after
+ * {@link EXPENSE_DELETE_UNDO_MS}, held while the cursor is over it) or by its
+ * close button, unless the user undoes it first. Waiting deletes are committed
+ * right away, and their toasts removed, when the page is hidden or the owning
+ * component unmounts, and are kept in storage until the server confirms them,
+ * so none is lost to a reload or a closed tab.
  */
 export function useDeleteExpenseWithUndo() {
   const deleteExpense = useDeleteExpense()
@@ -258,7 +270,8 @@ export function useDeleteExpenseWithUndo() {
   useEffect(() => {
     // A Server Action started while the page unloads does not complete, so
     // hiding the page sends the waiting deletes with a keepalive request.
-    const flushOnHide = () => flushExpenseDeletesOnHide(confirmDeleted)
+    const flushOnHide = () =>
+      dismissExpenseDeleteToasts(flushExpenseDeletesOnHide(confirmDeleted))
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') flushOnHide()
     }
@@ -267,7 +280,7 @@ export function useDeleteExpenseWithUndo() {
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       window.removeEventListener('pagehide', flushOnHide)
-      flushExpenseDeletes()
+      dismissExpenseDeleteToasts(flushExpenseDeletes())
     }
   }, [confirmDeleted])
 
@@ -276,11 +289,18 @@ export function useDeleteExpenseWithUndo() {
       scheduleExpenseDelete(
         id,
         (ownerId) => mutateAsync({ id, ownerId }),
-        EXPENSE_DELETE_UNDO_MS
+        EXPENSE_DELETE_UNDO_MS,
+        { ownTimer: false }
       )
+      const commit = () => commitExpenseDelete(id)
       toast(EXPENSE_DELETED_TOAST, {
-        id: `expense-delete-${id}`,
+        id: expenseDeleteToastId(id),
         duration: EXPENSE_DELETE_UNDO_MS,
+        // Sonner pauses its timer under the cursor, holding the undo with it.
+        onAutoClose: commit,
+        // The close button and a swipe; an undo click closes the toast
+        // without calling it, and a committed delete ignores it.
+        onDismiss: commit,
         action: {
           label: EXPENSE_DELETE_UNDO_LABEL,
           onClick: () => {
@@ -293,9 +313,13 @@ export function useDeleteExpenseWithUndo() {
   )
 }
 
+const EMPTY_EXPENSES: Expense[] = []
+
 interface ExpenseState {
   expenses: Expense[]
   isLoading: boolean
+  /** The list failed to load and there is no data to show. */
+  isError: boolean
   /** Resolves to whether the expense was saved; never rejects. */
   addExpense: (expense: Expense) => Promise<boolean>
   deleteExpense: (id: string) => void
@@ -305,7 +329,8 @@ interface ExpenseState {
 export function useExpenseStore(): ExpenseState
 export function useExpenseStore<T>(selector: (state: ExpenseState) => T): T
 export function useExpenseStore<T>(selector?: (state: ExpenseState) => T) {
-  const { data: expenses = [], isLoading } = useExpenses()
+  const { data, isLoading, isError } = useExpenses()
+  const expenses = data ?? EMPTY_EXPENSES
   const addExpense = useAddExpense()
   const deleteExpense = useDeleteExpense()
   const updateExpense = useUpdateExpense()
@@ -313,6 +338,7 @@ export function useExpenseStore<T>(selector?: (state: ExpenseState) => T) {
   const state: ExpenseState = {
     expenses,
     isLoading,
+    isError: isError && data === undefined,
     addExpense: (expense) =>
       addExpense
         .mutateAsync({

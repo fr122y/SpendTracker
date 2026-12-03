@@ -1,10 +1,13 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 
+import { showMutationRollbackToast } from '@/shared/lib'
 import { resetPendingIds, trackPendingId } from '@/shared/lib/pending-ids'
 
 import {
+  commitExpenseDelete,
   EXPENSE_FLUSH_DELETES_URL,
   ExpenseDeleteNotOwnedError,
+  flushExpenseDeletes,
   flushExpenseDeletesOnHide,
   PENDING_EXPENSE_DELETES_STORAGE_KEY,
   recoverExpenseDeletes,
@@ -15,6 +18,10 @@ import {
   undoExpenseDelete,
   usePendingExpenseDeleteIds,
 } from '../model/pending-deletes'
+
+jest.mock('@/shared/lib', () => ({
+  showMutationRollbackToast: jest.fn(),
+}))
 
 const ID = '11111111-1111-4111-8111-111111111111'
 const OTHER = '22222222-2222-4222-8222-222222222222'
@@ -33,6 +40,15 @@ function sentIds(call = 0): string[] {
   return JSON.parse(fetchMock.mock.calls[call][1].body).ids
 }
 
+/** The flush route's answer: 200 with the ids it deleted and skipped. */
+function flushAnswer(deleted: string[], skipped: string[] = []) {
+  return { ok: true, json: async () => ({ deleted, skipped }) }
+}
+
+function answerAllDeleted(_url: string, init: { body: string }) {
+  return Promise.resolve(flushAnswer(JSON.parse(init.body).ids))
+}
+
 describe('deferred expense deletes', () => {
   beforeEach(() => {
     resetPendingExpenseDeletes()
@@ -40,8 +56,9 @@ describe('deferred expense deletes', () => {
     window.localStorage.clear()
     resetPendingIds()
     fetchMock.mockReset()
-    fetchMock.mockResolvedValue({ ok: true })
+    fetchMock.mockImplementation(answerAllDeleted)
     global.fetch = fetchMock
+    jest.clearAllMocks()
   })
 
   it('stores a waiting delete until it is undone', () => {
@@ -101,26 +118,140 @@ describe('deferred expense deletes', () => {
     await waitFor(() => expect(commit).toHaveBeenCalledTimes(1))
   })
 
-  it('keeps the entry of an insert still running and resends after it lands', async () => {
+  it('keeps the entry of an insert still running hidden and resends after it lands', async () => {
     const insert = trackPendingId(ID)
+    const onConfirmed = jest.fn()
     scheduleExpenseDelete(ID, jest.fn(), 5000)
+    const { result } = renderHook(() => usePendingExpenseDeleteIds())
 
-    flushExpenseDeletesOnHide(jest.fn())
+    act(() => flushExpenseDeletesOnHide(onConfirmed))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
     expect(stored()).toEqual([
       { id: ID, dueAt: expect.any(Number), ownerId: USER_A },
     ])
+    // The first request may have run before the insert: the row stays hidden
+    // and unconfirmed, or the insert's refetch would bring it back.
+    expect(result.current.has(ID)).toBe(true)
+    expect(onConfirmed).not.toHaveBeenCalled()
 
-    insert.resolve(ID)
+    act(() => insert.resolve(ID))
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
     expect(sentIds(1)).toEqual([ID])
     await waitFor(() => expect(stored()).toEqual([]))
+    expect(onConfirmed).toHaveBeenCalledWith([ID])
+    await waitFor(() => expect(result.current.has(ID)).toBe(false))
+  })
+
+  it('commits a skipped delete through the server action, which reports the refusal', async () => {
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(flushAnswer([OTHER], [ID]))
+    )
+    const commit = jest.fn().mockRejectedValue(new Error('refused'))
+    const onConfirmed = jest.fn()
+    scheduleExpenseDelete(ID, commit, 5000)
+    scheduleExpenseDelete(OTHER, jest.fn(), 5000)
+    const { result } = renderHook(() => usePendingExpenseDeleteIds())
+
+    act(() => flushExpenseDeletesOnHide(onConfirmed))
+
+    await waitFor(() => expect(onConfirmed).toHaveBeenCalledWith([OTHER]))
+    expect(onConfirmed).not.toHaveBeenCalledWith(expect.arrayContaining([ID]))
+    await waitFor(() => expect(commit).toHaveBeenCalledWith(USER_A))
+    await waitFor(() => expect(result.current.has(ID)).toBe(false))
+    expect(result.current.has(OTHER)).toBe(false)
+  })
+
+  it('falls back to the server action when the flush answer cannot be read', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => {
+        throw new Error('not json')
+      },
+    })
+    const commit = jest.fn().mockResolvedValue(undefined)
+    scheduleExpenseDelete(ID, commit, 5000)
+
+    flushExpenseDeletesOnHide(jest.fn())
+
+    await waitFor(() => expect(commit).toHaveBeenCalledTimes(1))
+  })
+
+  it('waits for the toast to commit when it has no own timer', async () => {
+    jest.useFakeTimers()
+    const commit = jest.fn().mockResolvedValue(undefined)
+    scheduleExpenseDelete(ID, commit, 5000, { ownTimer: false })
+    expect(stored()).toEqual([
+      { id: ID, dueAt: expect.any(Number), ownerId: USER_A },
+    ])
+    await act(async () => {
+      jest.advanceTimersByTime(60_000)
+    })
+    jest.useRealTimers()
+    expect(commit).not.toHaveBeenCalled()
+
+    commitExpenseDelete(ID)
+    commitExpenseDelete(ID)
+
+    expect(commit).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(stored()).toEqual([]))
+    expect(undoExpenseDelete(ID)).toBe(false)
+  })
+
+  it('keeps a held toast delete out of another tab recovery until it closes', async () => {
+    jest.useFakeTimers()
+    const fetchCalls = fetchMock.mock.calls.length
+    scheduleExpenseDelete(ID, jest.fn().mockResolvedValue(undefined), 5000, {
+      ownTimer: false,
+    })
+    // The pointer holds the toast well past its 5 s.
+    await act(async () => {
+      jest.advanceTimersByTime(20_000)
+    })
+    expect(stored()[0].dueAt).toBeGreaterThan(Date.now())
+
+    // Another tab loads now: the held delete is not past due, so it is not sent.
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const otherTab = require('../model/pending-deletes')
+      otherTab.setExpenseDeletesOwner(USER_A)
+      otherTab.recoverExpenseDeletes(jest.fn(), Date.now())
+    })
+    expect(fetchMock.mock.calls.length).toBe(fetchCalls)
+    expect(undoExpenseDelete(ID)).toBe(true)
+    expect(stored()).toEqual([])
+
+    // Hiding closes the window: the entry falls due and is not renewed.
+    fetchMock.mockImplementation(() => new Promise(() => {}))
+    scheduleExpenseDelete(OTHER, jest.fn().mockResolvedValue(undefined), 5000, {
+      ownTimer: false,
+    })
+    flushExpenseDeletesOnHide(jest.fn())
+    await act(async () => {
+      jest.advanceTimersByTime(20_000)
+    })
+    expect(stored()).toEqual([
+      { id: OTHER, dueAt: expect.any(Number), ownerId: USER_A },
+    ])
+    expect(stored()[0].dueAt).toBeLessThanOrEqual(Date.now() - 20_000)
+    jest.useRealTimers()
+  })
+
+  it('returns the ids each flush commits', () => {
+    scheduleExpenseDelete(ID, jest.fn().mockResolvedValue(undefined), 5000, {
+      ownTimer: false,
+    })
+    expect(flushExpenseDeletesOnHide(jest.fn())).toEqual([ID])
+    expect(flushExpenseDeletesOnHide(jest.fn())).toEqual([])
+
+    scheduleExpenseDelete(OTHER, jest.fn().mockResolvedValue(undefined), 5000)
+    expect(flushExpenseDeletes()).toEqual([OTHER])
+    expect(flushExpenseDeletes()).toEqual([])
   })
 
   it('resends past-due deletes of an earlier page load and hides them until confirmed', async () => {
-    let finish!: (value: { ok: boolean }) => void
+    let finish!: (value: unknown) => void
     fetchMock.mockImplementation(
       () =>
         new Promise((resolve) => {
@@ -144,7 +275,7 @@ describe('deferred expense deletes', () => {
     expect(result.current.has(ID)).toBe(true)
     expect(result.current.has(OTHER)).toBe(false)
 
-    await act(async () => finish({ ok: true }))
+    await act(async () => finish(flushAnswer([ID])))
 
     expect(onConfirmed).toHaveBeenCalledWith([ID])
     expect(result.current.has(ID)).toBe(false)
@@ -168,7 +299,7 @@ describe('deferred expense deletes', () => {
     // Reload inside the original undo window.
     resetPendingExpenseDeletes()
     setExpenseDeletesOwner(USER_A)
-    let finish!: (value: { ok: boolean }) => void
+    let finish!: (value: unknown) => void
     fetchMock.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
@@ -182,9 +313,28 @@ describe('deferred expense deletes', () => {
 
     expect(sentIds(1)).toEqual([ID])
     expect(result.current.has(ID)).toBe(true)
-    await act(async () => finish({ ok: true }))
+    await act(async () => finish(flushAnswer([ID])))
     expect(onConfirmed).toHaveBeenCalledWith([ID])
     expect(result.current.has(ID)).toBe(false)
+    expect(stored()).toEqual([])
+  })
+
+  it('shows a skipped recovered delete again and reports the refusal', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(flushAnswer([], [ID])))
+    window.localStorage.setItem(
+      PENDING_EXPENSE_DELETES_STORAGE_KEY,
+      JSON.stringify([{ id: ID, dueAt: 0, ownerId: USER_A }])
+    )
+    const onConfirmed = jest.fn()
+    const { result } = renderHook(() => usePendingExpenseDeleteIds())
+
+    act(() => recoverExpenseDeletes(onConfirmed))
+    expect(result.current.has(ID)).toBe(true)
+
+    await waitFor(() => expect(result.current.has(ID)).toBe(false))
+    expect(onConfirmed).not.toHaveBeenCalled()
+    expect(showMutationRollbackToast).toHaveBeenCalledTimes(1)
+    // The server refused it for good: nothing is left to resend.
     expect(stored()).toEqual([])
   })
 

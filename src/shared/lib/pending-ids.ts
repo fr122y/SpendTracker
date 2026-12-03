@@ -36,7 +36,22 @@ interface Entry {
   settled: Settled | null
 }
 
+/**
+ * Settled ids kept for late readers (a stale closure or cache still holding a
+ * temporary id). Above this many tracked ids the oldest settled ones are
+ * forgotten; a create still running is never forgotten.
+ */
+export const MAX_TRACKED_PENDING_IDS = 500
+
 const entries = new Map<string, Entry>()
+
+function pruneSettled() {
+  // A Map iterates in insertion order: the oldest entries come first.
+  for (const [id, entry] of entries) {
+    if (entries.size <= MAX_TRACKED_PENDING_IDS) return
+    if (entry.settled) entries.delete(id)
+  }
+}
 const listeners = new Set<() => void>()
 
 function emit() {
@@ -63,6 +78,7 @@ export function trackPendingId(id: string): PendingIdHandle {
   promise.catch(() => undefined)
   const entry: Entry = { promise, settled: null }
   entries.set(id, entry)
+  pruneSettled()
 
   return {
     resolve: (realId) => {

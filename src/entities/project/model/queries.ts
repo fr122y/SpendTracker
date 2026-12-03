@@ -116,6 +116,8 @@ export function useDeleteProject() {
 interface ProjectState {
   projects: Project[]
   isLoading: boolean
+  /** The first load failed: `projects` is empty because nothing was loaded. */
+  isError: boolean
   addProject: (project: Omit<Project, 'color' | 'createdAt'>) => void
   deleteProject: (id: string) => void
 }
@@ -123,13 +125,17 @@ interface ProjectState {
 export function useProjectStore(): ProjectState
 export function useProjectStore<T>(selector: (state: ProjectState) => T): T
 export function useProjectStore<T>(selector?: (state: ProjectState) => T) {
-  const { data: projects = [], isLoading } = useProjects()
+  const { data, isLoading, isError } = useProjects()
+  const projects = data ?? []
   const addProject = useAddProject()
   const deleteProject = useDeleteProject()
 
   const state: ProjectState = {
     projects,
     isLoading,
+    // Cached data that failed to refresh is still shown, so only a failed
+    // first load counts as an error.
+    isError: isError && data === undefined,
     addProject: (project) => {
       addProject.mutate({
         name: project.name,

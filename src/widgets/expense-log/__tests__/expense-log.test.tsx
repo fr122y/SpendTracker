@@ -55,6 +55,7 @@ let mockExpenses: Expense[] = [
 let mockSelectedDate = new Date(2026, 0, 23) // Jan 23, 2026
 const mockDeleteExpense = jest.fn()
 let mockIsLoading = false
+let mockIsError = false
 
 // Mock query hooks with legacy aliases for the current component implementation
 jest.mock('@/entities/expense', () => ({
@@ -66,12 +67,14 @@ jest.mock('@/entities/expense', () => ({
     selector?: (state: {
       expenses: Expense[]
       isLoading: boolean
+      isError: boolean
       deleteExpense: (id: string) => void
     }) => unknown
   ) => {
     const state = {
       expenses: mockExpenses,
       isLoading: mockIsLoading,
+      isError: mockIsError,
       deleteExpense: mockDeleteExpense,
     }
     return selector ? selector(state) : state
@@ -191,6 +194,7 @@ describe('ExpenseLog', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockIsLoading = false
+    mockIsError = false
     mockPockets = undefined
     mockSelectedDate = new Date(2026, 0, 23) // Reset to Jan 23, 2026
     mockExpenses = [
@@ -245,6 +249,20 @@ describe('ExpenseLog', () => {
       render(<ExpenseLog />)
 
       expect(screen.getByTestId('expense-log-skeleton')).toBeInTheDocument()
+      expect(screen.queryByTestId('expense-form')).not.toBeInTheDocument()
+    })
+
+    it('renders a load error instead of an empty day when expenses failed to load', () => {
+      mockIsError = true
+      mockExpenses = []
+
+      render(<ExpenseLog />)
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Не удалось загрузить операции.'
+      )
+      expect(screen.queryByTestId('expense-log-total')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('empty-state')).not.toBeInTheDocument()
       expect(screen.queryByTestId('expense-form')).not.toBeInTheDocument()
     })
 

@@ -67,6 +67,8 @@ const mockDeleteProject = jest.fn()
 const mockDeleteExpense = jest.fn()
 let mockProjectsLoading = false
 let mockExpensesLoading = false
+let mockProjectsError = false
+let mockExpensesError = false
 
 // Mock query hooks with legacy aliases for the current component implementation
 jest.mock('@/entities/project', () => ({
@@ -76,12 +78,14 @@ jest.mock('@/entities/project', () => ({
     selector: (state: {
       projects: Project[]
       isLoading: boolean
+      isError: boolean
       deleteProject: jest.Mock
     }) => unknown
   ) =>
     selector({
       projects: mockProjects,
       isLoading: mockProjectsLoading,
+      isError: mockProjectsError,
       deleteProject: mockDeleteProject,
     }),
   ProjectCard: jest.fn(
@@ -111,12 +115,14 @@ jest.mock('@/entities/expense', () => ({
     selector: (state: {
       expenses: Expense[]
       isLoading: boolean
+      isError: boolean
       deleteExpense: jest.Mock
     }) => unknown
   ) =>
     selector({
       expenses: mockExpenses,
       isLoading: mockExpensesLoading,
+      isError: mockExpensesError,
       deleteExpense: mockDeleteExpense,
     }),
   ExpenseList: jest.fn(
@@ -231,6 +237,8 @@ describe('ProjectsSection', () => {
     jest.clearAllMocks()
     mockProjectsLoading = false
     mockExpensesLoading = false
+    mockProjectsError = false
+    mockExpensesError = false
     mockProjects = [
       {
         id: 'project-1',
@@ -294,6 +302,32 @@ describe('ProjectsSection', () => {
 
       expect(screen.getByTestId('projects-skeleton')).toBeInTheDocument()
       expect(screen.queryByText('Проекты')).not.toBeInTheDocument()
+    })
+
+    it('renders a load error instead of the empty state when projects failed to load', () => {
+      mockProjectsError = true
+      mockProjects = []
+
+      render(<ProjectsSection />)
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Не удалось загрузить проекты.'
+      )
+      expect(screen.queryByText('Нет проектов')).not.toBeInTheDocument()
+    })
+
+    it('renders a load error instead of zero spending when expenses failed to load', () => {
+      mockExpensesError = true
+      mockExpenses = []
+
+      render(<ProjectsSection />)
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Не удалось загрузить проекты.'
+      )
+      expect(
+        screen.queryByTestId('project-card-project-1')
+      ).not.toBeInTheDocument()
     })
 
     it('renders header with title', () => {

@@ -2,6 +2,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react'
 
+import { showMutationRollbackToast } from '@/shared/lib'
 import {
   getKnownId,
   isPendingId,
@@ -22,6 +23,12 @@ import {
  * delete is never lost to a reload or a closed tab. Hiding the page closes
  * the undo window, so its deletes count as past due from then on.
  *
+ * A delete waits either for its own timer or, with `ownTimer: false`, for
+ * {@link commitExpenseDelete}: the undo toast is then the only timer. Such a
+ * delete renews its stored due time while it waits, since a held toast keeps
+ * the undo window open past `delayMs`: another tab's load recovery must not
+ * send it meanwhile. A tab that dies stops renewing, and the entry falls due.
+ *
  * Every stored entry names the user who made it. A page only sends, resends or
  * erases the entries of its signed-in user: another user's entries stay for
  * their owner's next sign-in on this browser, up to `FOREIGN_DELETE_MAX_AGE_MS`
@@ -30,7 +37,12 @@ import {
  * its user (`useExpenseDeletesOwner`), nothing is recovered or stored.
  */
 interface PendingDelete {
+  /** Inside the undo window: not committed yet and still undoable. */
+  waiting: boolean
+  /** The own timer of a waiting delete, or the commit retry after a flush. */
   timer: ReturnType<typeof setTimeout> | null
+  /** Renews the stored due time of a delete that waits for its toast. */
+  lease: ReturnType<typeof setInterval> | null
   commit: (ownerId: string | null) => Promise<unknown>
   ownerId: string | null
 }
@@ -189,11 +201,25 @@ function finish(id: string, entry: PendingDelete) {
   }
 }
 
+/** Ends the undo window of an entry: it no longer renews its due time. */
+function closeWindow(entry: PendingDelete) {
+  entry.waiting = false
+  if (entry.lease !== null) clearInterval(entry.lease)
+  entry.lease = null
+}
+
 function runCommit(id: string) {
   const entry = pending.get(id)
-  if (!entry || entry.timer === null) return
-  clearTimeout(entry.timer)
+  if (!entry || !entry.waiting) return
+  closeWindow(entry)
+  startCommit(id, entry)
+}
+
+/** Runs the regular commit (Server Action) of a delete that left its window. */
+function startCommit(id: string, entry: PendingDelete) {
+  if (entry.timer !== null) clearTimeout(entry.timer)
   entry.timer = null
+  if (pending.get(id) !== entry) return
   const forget = () => forgetStored([id, serverId(id) ?? id], entry.ownerId)
   void entry
     .commit(entry.ownerId)
@@ -206,11 +232,28 @@ function runCommit(id: string) {
     .finally(() => finish(id, entry))
 }
 
+/** Commits through the Server Action on the next tick; reports its refusal. */
+function retryCommit(id: string, entry: PendingDelete) {
+  closeWindow(entry)
+  if (entry.timer !== null) clearTimeout(entry.timer)
+  entry.timer = setTimeout(() => startCommit(id, entry), 0)
+}
+
+/** The flush route's answer; `null` when the request failed or was refused. */
+export interface FlushedExpenseDeletes {
+  deleted: string[]
+  skipped: string[]
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
+
 /** POSTs ids to the flush route with a request that survives page unload. */
 export async function sendExpenseDeletes(
   ids: string[],
   ownerId?: string | null
-): Promise<boolean> {
+): Promise<FlushedExpenseDeletes | null> {
   try {
     const response = await fetch(EXPENSE_FLUSH_DELETES_URL, {
       method: 'POST',
@@ -221,55 +264,96 @@ export async function sendExpenseDeletes(
       // non-2xx answer, 401 included, leaves the stored entries in place.
       body: JSON.stringify(ownerId ? { ids, ownerId } : { ids }),
     })
-    return response.ok
+    if (!response.ok) return null
+    // A skipped id was not deleted (a guard refused it, or it is not the
+    // user's); an answer that cannot be read confirms nothing.
+    const body = (await response.json()) as Partial<FlushedExpenseDeletes>
+    if (!isStringArray(body?.deleted) || !isStringArray(body?.skipped)) {
+      return null
+    }
+    return { deleted: body.deleted, skipped: body.skipped }
   } catch {
-    return false
+    return null
   }
 }
 
-/** Hides the record now and commits `commit` after `delayMs` unless undone. */
+/**
+ * Hides the record now and commits `commit` after `delayMs` unless undone.
+ * With `ownTimer: false` nothing commits on its own: the caller's undo toast
+ * calls {@link commitExpenseDelete} when it closes, and the stored entry is
+ * kept `delayMs` ahead of now until then. With its own timer the stored entry
+ * falls due after `delayMs`, for the reload recovery.
+ */
 export function scheduleExpenseDelete(
   id: string,
   commit: (ownerId: string | null) => Promise<unknown>,
-  delayMs: number
+  delayMs: number,
+  { ownTimer = true }: { ownTimer?: boolean } = {}
 ) {
   if (pending.has(id)) return
-  const entry: PendingDelete = { timer: null, commit, ownerId }
-  entry.timer = setTimeout(() => runCommit(id), delayMs)
+  const entry: PendingDelete = {
+    waiting: true,
+    timer: null,
+    lease: null,
+    commit,
+    ownerId,
+  }
+  if (ownTimer) {
+    entry.timer = setTimeout(() => runCommit(id), delayMs)
+  } else {
+    entry.lease = setInterval(() => {
+      if (entry.waiting && pending.get(id) === entry) {
+        storeDelete(id, Date.now() + delayMs, entry.ownerId)
+      }
+    }, delayMs / 2)
+  }
   pending.set(id, entry)
   storeDelete(id, Date.now() + delayMs, ownerId)
   emit()
 }
 
+/** Commits a waiting delete now; does nothing once it is undone or committed. */
+export function commitExpenseDelete(id: string) {
+  runCommit(id)
+}
+
 /** Cancels a delete that has not been committed yet; true when it was. */
 export function undoExpenseDelete(id: string): boolean {
   const entry = pending.get(id)
-  if (!entry || entry.timer === null) return false
-  clearTimeout(entry.timer)
+  if (!entry || !entry.waiting) return false
+  closeWindow(entry)
+  if (entry.timer !== null) clearTimeout(entry.timer)
   pending.delete(id)
   forgetStored([id], entry.ownerId)
   emit()
   return true
 }
 
-/** Commits every waiting delete immediately (unmount). */
-export function flushExpenseDeletes() {
-  for (const id of [...pending.keys()]) runCommit(id)
+function waitingIds(): string[] {
+  return [...pending.entries()]
+    .filter(([, entry]) => entry.waiting)
+    .map(([id]) => id)
+}
+
+/** Commits every waiting delete immediately (unmount); returns their ids. */
+export function flushExpenseDeletes(): string[] {
+  const ids = waitingIds()
+  for (const id of ids) runCommit(id)
+  return ids
 }
 
 /**
  * Commits every waiting delete with one keepalive request (page hide or
- * unload). `onConfirmed` receives the ids the server confirmed; a failed
- * request falls back to the regular commit, and the stored entries stay for
- * the next app load.
+ * unload) and returns their ids. `onConfirmed` receives the ids the server
+ * confirmed; a failed request falls back to the regular commit, and the stored
+ * entries stay for the next app load. An id the server skipped is committed
+ * again through the regular commit, which reports the refusal.
  */
 export function flushExpenseDeletesOnHide(
   onConfirmed: (ids: string[]) => void
-) {
-  const waiting = [...pending.entries()].filter(
-    ([, entry]) => entry.timer !== null
-  )
-  if (waiting.length === 0) return
+): string[] {
+  const waiting = [...pending.entries()].filter(([, entry]) => entry.waiting)
+  if (waiting.length === 0) return []
   const targets = waiting.map(([id, entry]) => ({
     id,
     entry,
@@ -278,7 +362,8 @@ export function flushExpenseDeletesOnHide(
     isSaved: !isPendingId(id),
   }))
   for (const { entry } of targets) {
-    clearTimeout(entry.timer!)
+    closeWindow(entry)
+    if (entry.timer !== null) clearTimeout(entry.timer)
     entry.timer = null
   }
   // The keepalive request may land after the next load has read the list,
@@ -290,12 +375,13 @@ export function flushExpenseDeletesOnHide(
   // A temporary id has nothing to send yet: its regular commit waits for the
   // create to return.
   for (const { id, entry, sendId } of targets) {
-    if (!sendId) entry.timer = setTimeout(() => runCommit(id), 0)
+    if (!sendId) retryCommit(id, entry)
   }
+  const ids = targets.map((item) => item.id)
   const sendable = targets.filter(
     (item): item is typeof item & { sendId: string } => Boolean(item.sendId)
   )
-  if (sendable.length === 0) return
+  if (sendable.length === 0) return ids
 
   // Nothing leaves storage before the server confirms; one request per owner.
   const owners = new Set(sendable.map((item) => item.entry.ownerId))
@@ -306,6 +392,7 @@ export function flushExpenseDeletesOnHide(
       onConfirmed
     )
   }
+  return ids
 }
 
 function sendOnHide(
@@ -321,31 +408,50 @@ function sendOnHide(
   void sendExpenseDeletes(
     sendable.map((item) => item.sendId),
     owner
-  ).then((ok) => {
-    if (!ok) {
-      for (const { id, entry } of sendable) {
-        entry.timer = setTimeout(() => runCommit(id), 0)
-      }
+  ).then((result) => {
+    if (!result) {
+      for (const { id, entry } of sendable) retryCommit(id, entry)
       return
     }
-    // An insert still running may land after the delete. Its stored entry
-    // stays, the delete is sent again once the insert returns, and a page
-    // that unloads first resends it on the next load.
-    const saved = sendable.filter((item) => item.isSaved)
-    for (const { id, sendId, entry } of saved) {
+    const deleted = new Set(result.deleted)
+    // An insert still running may land after the delete. Its row stays hidden
+    // and its stored entry stays; the delete is sent again once the insert
+    // returns, and a page that unloads first resends it on the next load.
+    const unsaved = sendable.filter((item) => !item.isSaved)
+    const confirmed = sendable.filter(
+      (item) => item.isSaved && deleted.has(item.sendId)
+    )
+    // A skipped id was not deleted: the regular commit reports the refusal.
+    for (const { id, entry, isSaved, sendId } of sendable) {
+      if (isSaved && !deleted.has(sendId)) retryCommit(id, entry)
+    }
+    for (const { id, sendId, entry } of confirmed) {
       forgetStored([id, sendId], entry.ownerId)
     }
-    for (const { id, sendId, isSaved, entry } of sendable) {
-      if (isSaved) continue
+    for (const { id, sendId, entry } of unsaved) {
       void resolveId(id)
         .then(() => sendExpenseDeletes([sendId], owner))
-        .then((resent) => {
-          if (resent) forgetStored([id, sendId], entry.ownerId)
-        })
-        .catch(() => forgetStored([id, sendId], entry.ownerId))
+        .then(
+          (resent) => {
+            if (!resent?.deleted.includes(sendId)) {
+              retryCommit(id, entry)
+              return
+            }
+            forgetStored([id, sendId], entry.ownerId)
+            onConfirmed([sendId])
+            finish(id, entry)
+          },
+          // The create failed: there is no record to delete.
+          () => {
+            forgetStored([id, sendId], entry.ownerId)
+            finish(id, entry)
+          }
+        )
     }
-    onConfirmed(sendable.map((item) => item.sendId))
-    for (const { id, entry } of sendable) finish(id, entry)
+    if (confirmed.length > 0) {
+      onConfirmed(confirmed.map((item) => item.sendId))
+    }
+    for (const { id, entry } of confirmed) finish(id, entry)
   })
 }
 
@@ -376,10 +482,15 @@ export function recoverExpenseDeletes(
   if (due.length === 0) return
   due.forEach((id) => recovering.add(id))
   emit()
-  void sendExpenseDeletes(due, owner).then((ok) => {
-    if (ok) {
+  void sendExpenseDeletes(due, owner).then((result) => {
+    if (result) {
+      const deleted = new Set(result.deleted)
+      // A skipped delete was refused for good (a guard, or not this user's
+      // record): the row shows again and is not resent.
       forgetStored(due, owner)
-      onConfirmed(due)
+      const confirmed = due.filter((id) => deleted.has(id))
+      if (confirmed.length > 0) onConfirmed(confirmed)
+      if (confirmed.length < due.length) showMutationRollbackToast()
     }
     due.forEach((id) => recovering.delete(id))
     emit()
@@ -389,6 +500,7 @@ export function recoverExpenseDeletes(
 /** Test helper: forget waiting deletes and allow another recovery. */
 export function resetPendingExpenseDeletes() {
   for (const entry of pending.values()) {
+    closeWindow(entry)
     if (entry.timer !== null) clearTimeout(entry.timer)
   }
   pending.clear()

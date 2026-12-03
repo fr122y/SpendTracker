@@ -17,7 +17,7 @@ import {
   formatMoney,
 } from '@/shared/lib'
 import { cn } from '@/shared/lib'
-import { Button, EmptyState } from '@/shared/ui'
+import { Button, EmptyState, LoadError } from '@/shared/ui'
 
 import { AnalysisCategoryDetailsDialog } from './analysis-category-details-dialog'
 import { AnalysisSkeleton } from './analysis-skeleton'
@@ -200,9 +200,10 @@ export function AnalysisDashboard() {
   )
   const activeCategoryTriggerRef = useRef<HTMLButtonElement | null>(null)
   const selectedDate = useSessionStore((state) => state.selectedDate)
-  const { expenses, isLoading } = useExpenseStore((state) => ({
+  const { expenses, isLoading, isError } = useExpenseStore((state) => ({
     expenses: state.expenses,
     isLoading: state.isLoading,
+    isError: state.isError,
   }))
   const { data: personalCategories = [] } = useCategories()
   const { data: sharedBudgets = [] } = useSharedBudgets()
@@ -224,6 +225,10 @@ export function AnalysisDashboard() {
 
   if (isLoading) {
     return <AnalysisSkeleton />
+  }
+
+  if (isError) {
+    return <LoadError>Не удалось загрузить операции для анализа.</LoadError>
   }
 
   const stats = getCategoryStats(expenses, selectedDate, scope)

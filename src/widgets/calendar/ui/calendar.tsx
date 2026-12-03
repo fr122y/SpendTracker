@@ -16,7 +16,7 @@ import {
   requestWidgetReveal,
   type ExpenseScope,
 } from '@/shared/lib'
-import { Button } from '@/shared/ui'
+import { Button, LoadError } from '@/shared/ui'
 
 import { CalendarSkeleton } from './calendar-skeleton'
 
@@ -59,8 +59,9 @@ function getCalendarDays(
   currentDate: Date,
   selectedDate: Date,
   expenseDates: Set<string>,
-  salaryDay: number,
-  advanceDay: number
+  // null: settings failed to load, so no day is marked as a payday.
+  salaryDay: number | null,
+  advanceDay: number | null
 ): CalendarDay[] {
   const year = currentDate.getFullYear()
   const month = currentDate.getMonth()
@@ -85,11 +86,13 @@ function getCalendarDays(
 
   const paydayFlags = (date: Date) => ({
     isSalaryDay:
+      salaryDay !== null &&
       date.getDate() ===
-      getPaydayInMonth(salaryDay, date.getFullYear(), date.getMonth()),
+        getPaydayInMonth(salaryDay, date.getFullYear(), date.getMonth()),
     isAdvanceDay:
+      advanceDay !== null &&
       date.getDate() ===
-      getPaydayInMonth(advanceDay, date.getFullYear(), date.getMonth()),
+        getPaydayInMonth(advanceDay, date.getFullYear(), date.getMonth()),
   })
 
   // Add days from previous month
@@ -174,24 +177,29 @@ export function Calendar() {
   const [scope, setScope] = useState<ExpenseScope>('all')
   const { selectedDate, setSelectedDate, nextMonth, prevMonth } =
     useSessionStore()
-  const { expenses, isLoading: isExpensesLoading } = useExpenseStore(
-    (state) => ({
-      expenses: state.expenses,
-      isLoading: state.isLoading,
-    })
-  )
+  const {
+    expenses,
+    isLoading: isExpensesLoading,
+    isError: isExpensesError,
+  } = useExpenseStore((state) => ({
+    expenses: state.expenses,
+    isLoading: state.isLoading,
+    isError: state.isError,
+  }))
   const {
     salaryDay,
     advanceDay,
     setSalaryDay,
     setAdvanceDay,
     isLoading: isSettingsLoading,
+    isError: isSettingsError,
   } = useSettingsStore((state) => ({
     salaryDay: state.salaryDay,
     advanceDay: state.advanceDay,
     setSalaryDay: state.setSalaryDay,
     setAdvanceDay: state.setAdvanceDay,
     isLoading: state.isLoading,
+    isError: state.isError,
   }))
 
   const [editingField, setEditingField] = useState<'salary' | 'advance' | null>(
@@ -206,6 +214,8 @@ export function Calendar() {
   }
 
   const handleStartEdit = (field: 'salary' | 'advance') => {
+    // Paydays are unknown while settings failed to load: nothing to edit.
+    if (isSettingsError) return
     setEditingField(field)
     setEditValue(String(field === 'salary' ? salaryDay : advanceDay))
     setEditError(null)
@@ -224,6 +234,7 @@ export function Calendar() {
   }
 
   const handleSaveEdit = () => {
+    if (isSettingsError) return
     const value = parseEditValue()
     if (value === null) {
       setEditError(`Введите день от ${PAYDAY_MIN} до ${PAYDAY_MAX}`)
@@ -256,16 +267,19 @@ export function Calendar() {
     }
   }
 
-  const expenseDates = new Set(
-    getScopedOperations(expenses, scope).map((expense) => expense.date)
-  )
+  // A failed first load has no operations to mark, not an empty month.
+  const expenseDates = isExpensesError
+    ? new Set<string>()
+    : new Set(
+        getScopedOperations(expenses, scope).map((expense) => expense.date)
+      )
 
   const days = getCalendarDays(
     selectedDate,
     selectedDate,
     expenseDates,
-    salaryDay,
-    advanceDay
+    isSettingsError ? null : salaryDay,
+    isSettingsError ? null : advanceDay
   )
 
   const monthName = MONTH_NAMES[selectedDate.getMonth()]
@@ -322,19 +336,32 @@ export function Calendar() {
         </button>
       </div>
 
-      <div className="flex flex-wrap gap-2" aria-label="Фильтр календаря">
-        {SCOPE_OPTIONS.map((option) => (
-          <Button
-            key={option.value}
-            type="button"
-            variant={scope === option.value ? 'primary' : 'ghost'}
-            onClick={() => setScope(option.value)}
-            className="px-3 py-1 text-xs wide:min-h-9"
-          >
-            {option.label}
-          </Button>
-        ))}
-      </div>
+      {isExpensesError && (
+        <LoadError>
+          Не удалось загрузить операции: отметки операций не показаны.
+        </LoadError>
+      )}
+      {isSettingsError && (
+        <LoadError>
+          Не удалось загрузить настройки: дни зарплаты и аванса не показаны.
+        </LoadError>
+      )}
+
+      {!isExpensesError && (
+        <div className="flex flex-wrap gap-2" aria-label="Фильтр календаря">
+          {SCOPE_OPTIONS.map((option) => (
+            <Button
+              key={option.value}
+              type="button"
+              variant={scope === option.value ? 'primary' : 'ghost'}
+              onClick={() => setScope(option.value)}
+              className="px-3 py-1 text-xs wide:min-h-9"
+            >
+              {option.label}
+            </Button>
+          ))}
+        </div>
+      )}
 
       {/* Weekday Headers */}
       <div className="grid grid-cols-7 gap-1 sm:gap-3">
@@ -420,46 +447,54 @@ export function Calendar() {
 
       {/* ⚡ Auto-fix: Enhanced legend visibility with larger indicators and better spacing (Principle: Contrast + Repetition) */}
       {/* ⚡ Auto-fix: Enhanced border contrast with zinc-700 (Principle: Contrast) */}
-      <div className="flex flex-wrap gap-2 rounded-lg border border-zinc-700 bg-zinc-900/70 shadow-md p-2 text-xs text-zinc-400 sm:gap-4 sm:p-3 sm:text-sm">
-        <div className="flex items-center gap-2">
-          <span className="h-3 w-3 rounded-full bg-green-400 shadow-sm shadow-green-400/50" />
-          <span>Операция</span>
+      {!(isExpensesError && isSettingsError) && (
+        <div className="flex flex-wrap gap-2 rounded-lg border border-zinc-700 bg-zinc-900/70 shadow-md p-2 text-xs text-zinc-400 sm:gap-4 sm:p-3 sm:text-sm">
+          {!isExpensesError && (
+            <div className="flex items-center gap-2">
+              <span className="h-3 w-3 rounded-full bg-green-400 shadow-sm shadow-green-400/50" />
+              <span>Операция</span>
+            </div>
+          )}
+          {!isSettingsError && (
+            <>
+              <PaydayLegendItem
+                field="salary"
+                label="Зарплата"
+                inputLabel="День зарплаты"
+                day={salaryDay}
+                tone="emerald"
+                isEditing={editingField === 'salary'}
+                editValue={editValue}
+                editError={editError}
+                onStartEdit={handleStartEdit}
+                onChange={(value) => {
+                  setEditValue(value)
+                  setEditError(null)
+                }}
+                onBlur={handleBlur}
+                onKeyDown={handleKeyDown}
+              />
+              <PaydayLegendItem
+                field="advance"
+                label="Аванс"
+                inputLabel="День аванса"
+                day={advanceDay}
+                tone="amber"
+                isEditing={editingField === 'advance'}
+                editValue={editValue}
+                editError={editError}
+                onStartEdit={handleStartEdit}
+                onChange={(value) => {
+                  setEditValue(value)
+                  setEditError(null)
+                }}
+                onBlur={handleBlur}
+                onKeyDown={handleKeyDown}
+              />
+            </>
+          )}
         </div>
-        <PaydayLegendItem
-          field="salary"
-          label="Зарплата"
-          inputLabel="День зарплаты"
-          day={salaryDay}
-          tone="emerald"
-          isEditing={editingField === 'salary'}
-          editValue={editValue}
-          editError={editError}
-          onStartEdit={handleStartEdit}
-          onChange={(value) => {
-            setEditValue(value)
-            setEditError(null)
-          }}
-          onBlur={handleBlur}
-          onKeyDown={handleKeyDown}
-        />
-        <PaydayLegendItem
-          field="advance"
-          label="Аванс"
-          inputLabel="День аванса"
-          day={advanceDay}
-          tone="amber"
-          isEditing={editingField === 'advance'}
-          editValue={editValue}
-          editError={editError}
-          onStartEdit={handleStartEdit}
-          onChange={(value) => {
-            setEditValue(value)
-            setEditError(null)
-          }}
-          onBlur={handleBlur}
-          onKeyDown={handleKeyDown}
-        />
-      </div>
+      )}
 
       <MonthPickerModal
         isOpen={isMonthPickerOpen}

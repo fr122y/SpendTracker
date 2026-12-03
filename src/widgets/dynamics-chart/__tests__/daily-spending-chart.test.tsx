@@ -16,13 +16,22 @@ jest.mock('@/entities/session', () => ({
 
 let mockExpenses: Expense[] = []
 let mockIsLoading = false
+let mockIsError = false
 
 jest.mock('@/entities/expense', () => ({
   useExpenses: () => ({ data: mockExpenses, isLoading: false }),
   useExpenseStore: (
-    selector?: (state: { expenses: Expense[]; isLoading: boolean }) => unknown
+    selector?: (state: {
+      expenses: Expense[]
+      isLoading: boolean
+      isError: boolean
+    }) => unknown
   ) => {
-    const state = { expenses: mockExpenses, isLoading: mockIsLoading }
+    const state = {
+      expenses: mockExpenses,
+      isLoading: mockIsLoading,
+      isError: mockIsError,
+    }
     return selector ? selector(state) : state
   },
 }))
@@ -118,6 +127,7 @@ jest.mock('recharts', () => {
 describe('DailySpendingChart', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    mockIsError = false
     mockIsLoading = false
     mockExpenses = []
     mockSelectedDate = new Date(2026, 0, 22)
@@ -140,6 +150,18 @@ describe('DailySpendingChart', () => {
   })
 
   describe('rendering', () => {
+    it('renders a load error instead of empty data when expenses failed to load', () => {
+      mockIsError = true
+      mockExpenses = []
+
+      render(<DailySpendingChart />)
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Не удалось загрузить операции для графика.'
+      )
+      expect(screen.queryByTestId('bar-chart')).not.toBeInTheDocument()
+    })
+
     it('renders skeleton while expenses are loading', () => {
       mockIsLoading = true
 
