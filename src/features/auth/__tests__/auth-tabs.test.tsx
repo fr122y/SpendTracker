@@ -90,17 +90,19 @@ describe('AuthTabs', () => {
     expect(screen.getByText('register-form')).toBeInTheDocument()
   })
 
-  it('always keeps google sign-in button visible', async () => {
+  it('renders no Google button on either tab', async () => {
     const user = userEvent.setup()
     render(<AuthTabs />)
 
     expect(
-      screen.getByRole('button', { name: 'google-button' })
-    ).toBeInTheDocument()
+      screen.queryByRole('button', { name: 'google-button' })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('или')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Регистрация' }))
     expect(
-      screen.getByRole('button', { name: 'google-button' })
-    ).toBeInTheDocument()
+      screen.queryByRole('button', { name: 'google-button' })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('или')).not.toBeInTheDocument()
   })
 
   it('switches from sign-in child callback to register', async () => {

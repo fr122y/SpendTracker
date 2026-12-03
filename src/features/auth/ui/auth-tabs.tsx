@@ -11,15 +11,10 @@ import {
 
 import { CredentialsSignInForm } from './credentials-sign-in-form'
 import { RegisterForm } from './register-form'
-import { SignInButton } from './sign-in-button'
 
 type AuthTab = 'signin' | 'register'
 
 function getAuthErrorMessage(errorParam: string | null): string {
-  if (errorParam === 'UseCredentialsSignIn') {
-    return 'Этот email уже зарегистрирован через пароль. Войдите по email и паролю.'
-  }
-
   if (errorParam === 'OAuthAccountNotLinked') {
     return 'Для этого email используйте тот же способ входа, что и раньше.'
   }
@@ -102,14 +97,6 @@ export function AuthTabs() {
           onSwitchToSignIn={() => setActiveTab('signin')}
         />
       )}
-
-      <div className="my-4 flex items-center gap-3">
-        <div className="h-px flex-1 bg-zinc-700" />
-        <span className="text-xs text-zinc-500">или</span>
-        <div className="h-px flex-1 bg-zinc-700" />
-      </div>
-
-      <SignInButton callbackUrl={callbackUrl} />
     </div>
   )
 }

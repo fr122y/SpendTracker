@@ -1,4 +1,3 @@
-jest.mock('next-auth/providers/google', () => ({}))
 jest.mock('next-auth/providers/credentials', () => () => ({}))
 jest.mock('@/shared/db', () => {
   throw new Error('the edge check must not load the database')
@@ -69,5 +68,11 @@ describe('edge jwt callback', () => {
     expect(
       edgeJwt({ id: 'user-1', sid: 'sid-1', sv: 1, sat: NOW - 91 * DAY })
     ).toBeNull()
+  })
+})
+
+describe('edge auth configuration', () => {
+  it('registers the credentials stub as its only provider', () => {
+    expect(authConfig.providers).toHaveLength(1)
   })
 })

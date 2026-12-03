@@ -2,18 +2,15 @@ import 'server-only'
 
 import { AsyncLocalStorage } from 'node:async_hooks'
 
-import { DrizzleAdapter } from '@auth/drizzle-adapter'
 import bcrypt from 'bcryptjs'
 import { eq } from 'drizzle-orm'
 import NextAuth, { CredentialsSignin } from 'next-auth'
 import Credentials from 'next-auth/providers/credentials'
-import Google from 'next-auth/providers/google'
 
-import { accounts, db, sessions, users, verificationTokens } from '@/shared/db'
+import { db, users } from '@/shared/db'
 
 import authConfig from './config'
 import { clearRateLimit, consumeRateLimit, RATE_LIMITS } from './rate-limit'
-import { seedUserDefaults } from './seed-defaults'
 import {
   forgetUserSessionChecks,
   issueSessionClaims,
@@ -41,7 +38,6 @@ function logRateLimitFailure(error: unknown): void {
 export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
   ...authConfig,
   providers: [
-    Google,
     Credentials({
       credentials: {
         email: { label: 'Email', type: 'email' },
@@ -106,41 +102,10 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
       },
     }),
   ],
-  adapter: DrizzleAdapter(db, {
-    usersTable: users,
-    accountsTable: accounts,
-    sessionsTable: sessions,
-    verificationTokensTable: verificationTokens,
-  }),
   session: {
     strategy: 'jwt',
   },
   callbacks: {
-    async signIn({ account, profile }) {
-      if (!account || account.provider !== 'google') {
-        return true
-      }
-
-      const email = typeof profile?.email === 'string' ? profile.email : ''
-
-      if (!email) {
-        return true
-      }
-
-      const normalizedEmail = email.trim().toLowerCase()
-      const [existingUser] = await db
-        .select({ id: users.id, password: users.password })
-        .from(users)
-        .where(eq(users.email, normalizedEmail))
-        .limit(1)
-
-      // Prevent auto-linking for credentials-created users.
-      if (existingUser?.password) {
-        return '/login?error=UseCredentialsSignIn'
-      }
-
-      return true
-    },
     async jwt({ token, user, trigger, session }) {
       // Sign-in: a new session id and the user's current session version.
       if (user?.id) {
@@ -175,17 +140,6 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
       if ('token' in message) {
         await revokeSession(message.token)
       }
-    },
-    async createUser({ user }) {
-      const userId = user.id
-
-      if (!userId) {
-        throw new Error('Missing user id during auth seeding')
-      }
-
-      await db.transaction(async (tx) => {
-        await seedUserDefaults(tx, userId)
-      })
     },
   },
 })

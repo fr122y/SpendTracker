@@ -12,10 +12,7 @@ interface CapturedConfig {
 
 jest.mock('server-only', () => ({}), { virtual: true })
 jest.mock('@/shared/db', () => ({ db: {} }))
-jest.mock('@auth/drizzle-adapter', () => ({ DrizzleAdapter: () => ({}) }))
-jest.mock('next-auth/providers/google', () => ({}))
 jest.mock('next-auth/providers/credentials', () => () => ({}))
-jest.mock('../seed-defaults', () => ({ seedUserDefaults: jest.fn() }))
 jest.mock('../account-profile', () => ({ getAccountProfile: jest.fn() }))
 jest.mock('../session-store', () => ({
   readSessionState: (...args: unknown[]) => mockReadSessionState(...args),
