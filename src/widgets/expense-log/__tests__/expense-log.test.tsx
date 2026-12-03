@@ -459,6 +459,41 @@ describe('ExpenseLog', () => {
 
       expect(screen.getByText('Нет операций за этот день')).toBeInTheDocument()
     })
+
+    it('exposes both filters as named groups of pressed buttons', () => {
+      render(<ExpenseLog />)
+
+      const budgetFilter = screen.getByRole('group', { name: 'Фильтр бюджета' })
+      const operationFilter = screen.getByRole('group', {
+        name: 'Фильтр операций',
+      })
+      expect(
+        within(budgetFilter).getByRole('button', { name: 'Все' })
+      ).toHaveAttribute('aria-pressed', 'true')
+      expect(
+        within(operationFilter).getByRole('button', { name: 'Проекты' })
+      ).toHaveAttribute('aria-pressed', 'false')
+
+      fireEvent.click(
+        within(budgetFilter).getByRole('button', { name: 'Общие' })
+      )
+      fireEvent.click(
+        within(operationFilter).getByRole('button', { name: 'Проекты' })
+      )
+
+      expect(
+        within(budgetFilter).getByRole('button', { name: 'Общие' })
+      ).toHaveAttribute('aria-pressed', 'true')
+      expect(
+        within(budgetFilter).getByRole('button', { name: 'Все' })
+      ).toHaveAttribute('aria-pressed', 'false')
+      expect(
+        within(operationFilter).getByRole('button', { name: 'Проекты' })
+      ).toHaveAttribute('aria-pressed', 'true')
+      expect(
+        within(operationFilter).getByRole('button', { name: 'Все' })
+      ).toHaveAttribute('aria-pressed', 'false')
+    })
   })
 
   describe('daily total calculation', () => {

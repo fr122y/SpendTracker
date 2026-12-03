@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react'
 
 import { cn } from '@/shared/lib'
 import { useBackDismiss } from '@/shared/lib/hooks/use-back-dismiss'
+import { useFocusTrap } from '@/shared/lib/hooks/use-focus-trap'
 
 import { Button } from './button'
 
@@ -32,7 +33,10 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   const titleId = useId()
   const descriptionId = useId()
+  const dialogRef = useRef<HTMLDivElement>(null)
   const cancelButtonRef = useRef<HTMLButtonElement>(null)
+  // Before the focus effect below, so the opener is remembered first.
+  useFocusTrap(dialogRef, { open: isOpen })
 
   // Browser Back closes the dialog instead of leaving the page.
   useBackDismiss(isOpen, () => {
@@ -46,6 +50,12 @@ export function ConfirmDialog({
       cancelButtonRef.current?.focus()
     })
   }, [isOpen])
+
+  // Both actions are disabled while confirming; the dialog holds focus so it
+  // does not fall back to the page behind it.
+  useEffect(() => {
+    if (isOpen && isConfirming) dialogRef.current?.focus()
+  }, [isOpen, isConfirming])
 
   useEffect(() => {
     if (!isOpen) return
@@ -85,12 +95,14 @@ export function ConfirmDialog({
       onClick={handleBackdropClick}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         className={cn(
-          'w-full max-w-sm rounded-xl border border-zinc-700 bg-zinc-900 p-4 shadow-2xl',
+          'w-full max-w-sm rounded-xl border border-zinc-700 bg-zinc-900 p-4 shadow-2xl focus:outline-none',
           'animate-slide-up sm:p-6'
         )}
       >

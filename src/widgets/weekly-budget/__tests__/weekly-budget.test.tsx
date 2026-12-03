@@ -1062,6 +1062,25 @@ describe('WeeklyBudget', () => {
       expect(progressBar).toHaveAttribute('aria-valuemax', '10000')
     })
 
+    it('names the progress bar with its visible label', () => {
+      render(<WeeklyBudget />)
+
+      expect(
+        screen.getByRole('progressbar', { name: 'Покрытие недели' })
+      ).toBeInTheDocument()
+    })
+
+    it('reads the progress as money spent out of money available', () => {
+      render(<WeeklyBudget />)
+
+      const progressBar = screen.getByRole('progressbar', {
+        name: 'Покрытие недели',
+      })
+      expect(progressBar.getAttribute('aria-valuetext')).toMatch(
+        /^2\s?300\s₽ из 10\s?000\s₽$/
+      )
+    })
+
     it('fills the personal budget segment by spent amount, not by full limit', () => {
       render(<WeeklyBudget />)
 

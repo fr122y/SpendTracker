@@ -285,11 +285,16 @@ export function AnalysisDashboard() {
         </span>
       </div>
 
-      <div className="flex flex-wrap gap-2" aria-label="Фильтр аналитики">
+      <div
+        role="group"
+        className="flex flex-wrap gap-2"
+        aria-label="Фильтр аналитики"
+      >
         {SCOPE_OPTIONS.map((option) => (
           <Button
             key={option.value}
             type="button"
+            aria-pressed={scope === option.value}
             variant={scope === option.value ? 'primary' : 'ghost'}
             onClick={() => setScope(option.value)}
             className="px-3 py-1 text-xs wide:min-h-9"

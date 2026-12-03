@@ -417,6 +417,27 @@ describe('AnalysisDashboard', () => {
       ).toHaveAttribute('data-fill-mode', 'shared')
     })
 
+    it('exposes the scope filter as a named group of pressed buttons', () => {
+      render(<AnalysisDashboard />)
+
+      const filter = screen.getByRole('group', { name: 'Фильтр аналитики' })
+      expect(
+        within(filter).getByRole('button', { name: 'Все' })
+      ).toHaveAttribute('aria-pressed', 'true')
+      expect(
+        within(filter).getByRole('button', { name: 'Личные' })
+      ).toHaveAttribute('aria-pressed', 'false')
+
+      fireEvent.click(within(filter).getByRole('button', { name: 'Личные' }))
+
+      expect(
+        within(filter).getByRole('button', { name: 'Личные' })
+      ).toHaveAttribute('aria-pressed', 'true')
+      expect(
+        within(filter).getByRole('button', { name: 'Все' })
+      ).toHaveAttribute('aria-pressed', 'false')
+    })
+
     it('opens editable category details with the current month and scope', () => {
       mockSelectedDate = new Date(2026, 0, 15)
       mockExpenses = [
