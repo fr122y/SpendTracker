@@ -13,7 +13,6 @@ import {
   nextSessionVersion,
   revokeCurrentSession,
   signOut,
-  unstable_update,
 } from '@/shared/auth'
 import { db, users } from '@/shared/db'
 import { accountNameSchema, accountPasswordSchema } from '@/shared/lib'
@@ -97,12 +96,6 @@ export async function updateAccountName(formData: {
       .where(eq(users.id, userId))
   } catch {
     return { success: false, error: GENERIC_ERROR }
-  }
-
-  try {
-    await unstable_update({ user: { name: parsed.data } })
-  } catch {
-    // The database is the source of truth; a stale JWT name is not fatal.
   }
 
   revalidatePath('/account')
