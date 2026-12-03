@@ -8,7 +8,6 @@ export {
   useUpdateLayout,
 } from './model/queries'
 export { ColumnResizer } from './ui/column-resizer'
-export { WidgetPlaceholder } from './ui/widget-placeholder'
 export {
   LayoutVisibilityPanel,
   type HiddenWidgetItem,
