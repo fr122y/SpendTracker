@@ -3,7 +3,7 @@
 import { createHash, randomBytes } from 'crypto'
 
 import bcrypt from 'bcryptjs'
-import { and, eq, gt, isNull } from 'drizzle-orm'
+import { and, eq, gt, isNull, lte } from 'drizzle-orm'
 import { after } from 'next/server'
 import { z } from 'zod'
 
@@ -256,10 +256,13 @@ async function getPasswordResetRecord(token: string): Promise<
 }
 
 // A used reset token is either consumed or replaced. Issuing a new token
-// retires the older ones, so a newer token means this one was replaced.
+// retires the older ones and is stamped with that same time, so this one was
+// replaced only by a token created no later than it was retired. A token
+// requested after the link was used for a reset does not count.
 async function hasNewerPasswordResetToken(record: {
   userId: string
   createdAt: Date
+  usedAt: Date
 }): Promise<boolean> {
   const [newer] = await db
     .select({ id: passwordResetTokens.id })
@@ -267,7 +270,8 @@ async function hasNewerPasswordResetToken(record: {
     .where(
       and(
         eq(passwordResetTokens.userId, record.userId),
-        gt(passwordResetTokens.createdAt, record.createdAt)
+        gt(passwordResetTokens.createdAt, record.createdAt),
+        lte(passwordResetTokens.createdAt, record.usedAt)
       )
     )
     .limit(1)
@@ -576,6 +580,7 @@ export async function requestPasswordReset(formData: {
         userId: user.id,
         tokenHash,
         expiresAt,
+        createdAt: now,
       })
 
       await enqueueAccountEmail(
@@ -615,7 +620,12 @@ export async function getPasswordResetTokenStatus(
   }
 
   if (record.usedAt) {
-    return (await hasNewerPasswordResetToken(record)) ? 'superseded' : 'used'
+    return (await hasNewerPasswordResetToken({
+      ...record,
+      usedAt: record.usedAt,
+    }))
+      ? 'superseded'
+      : 'used'
   }
 
   if (record.expiresAt.getTime() <= Date.now()) {
@@ -645,7 +655,10 @@ export async function resetPassword(formData: {
   if (record.usedAt) {
     return {
       success: false,
-      error: (await hasNewerPasswordResetToken(record))
+      error: (await hasNewerPasswordResetToken({
+        ...record,
+        usedAt: record.usedAt,
+      }))
         ? SUPERSEDED_LINK_MESSAGE
         : 'Ссылка уже была использована',
     }

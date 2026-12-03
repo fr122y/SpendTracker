@@ -4,7 +4,7 @@
 
 ### Requirement: A replaced verification or reset link says it is outdated
 
-A verification or password-reset link that was replaced by a newer link of the same kind MUST NOT be reported as already used. Opening it MUST show «Ссылка устарела» with «Откройте самое свежее письмо» and MUST NOT verify the email or change the password. A verification link counts as replaced when it was closed while the email stayed unverified; a reset link counts as replaced when it was closed and the user has a newer reset link. A link that was actually used MUST keep its «used» message.
+A verification or password-reset link that was replaced by a newer link of the same kind MUST NOT be reported as already used. Opening it MUST show «Ссылка устарела» with «Откройте самое свежее письмо» and MUST NOT verify the email or change the password. A verification link counts as replaced when it was closed while the email stayed unverified; a reset link counts as replaced when it was closed by a newer reset request, not when a newer link was requested after it was used. A link that was actually used MUST keep its «used» message.
 
 #### Scenario: Open the first of two reset emails
 
@@ -24,6 +24,12 @@ A verification or password-reset link that was replaced by a newer link of the s
 - **GIVEN** the user reset the password with a link
 - **WHEN** the user opens the same link again
 - **THEN** the page says the link was already used
+
+#### Scenario: Open a used reset link after a newer request
+
+- **GIVEN** the user reset the password with a link and later requested another reset
+- **WHEN** the user opens the first link again
+- **THEN** the page says the link was already used, not that it is outdated
 
 ### Requirement: Queued emails with expired links are not sent
 

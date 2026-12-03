@@ -9,6 +9,7 @@ const mockEq = jest.fn((left: unknown, right: unknown) => ['eq', left, right])
 const mockAnd = jest.fn((...conditions: unknown[]) => conditions)
 const mockIsNull = jest.fn((value: unknown) => ['isNull', value])
 const mockGt = jest.fn((left: unknown, right: unknown) => ['gt', left, right])
+const mockLte = jest.fn((left: unknown, right: unknown) => ['lte', left, right])
 
 const mockLimit = jest.fn()
 const mockWhere = jest.fn(() => ({ limit: mockLimit }))
@@ -53,6 +54,7 @@ jest.mock('drizzle-orm', () => ({
   and: (...conditions: unknown[]) => mockAnd(...conditions),
   eq: (left: unknown, right: unknown) => mockEq(left, right),
   gt: (left: unknown, right: unknown) => mockGt(left, right),
+  lte: (left: unknown, right: unknown) => mockLte(left, right),
   isNull: (value: unknown) => mockIsNull(value),
 }))
 
@@ -676,7 +678,52 @@ describe('password reset actions', () => {
       expect(mockWhere).toHaveBeenLastCalledWith([
         ['eq', 'passwordResetTokens.userId', 'user-1'],
         ['gt', 'passwordResetTokens.createdAt', replacedResetRecord.createdAt],
+        ['lte', 'passwordResetTokens.createdAt', replacedResetRecord.usedAt],
       ])
+    })
+
+    // A link used for a reset and a newer request later: the newer token was
+    // created after this one was used, so it did not replace it.
+    it('keeps the used message for a link used before a newer request', async () => {
+      const usedThenNewerRecord = {
+        ...replacedResetRecord,
+        usedAt: new Date(Date.now() - 60_000),
+      }
+      mockLimit
+        .mockResolvedValueOnce([usedThenNewerRecord])
+        .mockResolvedValueOnce([])
+
+      await expect(
+        resetPassword({ token: 'used', password: 'new-password' })
+      ).resolves.toEqual({
+        success: false,
+        error: 'Ссылка уже была использована',
+      })
+      expect(mockWhere).toHaveBeenLastCalledWith([
+        ['eq', 'passwordResetTokens.userId', 'user-1'],
+        ['gt', 'passwordResetTokens.createdAt', usedThenNewerRecord.createdAt],
+        ['lte', 'passwordResetTokens.createdAt', usedThenNewerRecord.usedAt],
+      ])
+    })
+
+    it('stamps a new reset token with the time it retires the older ones', async () => {
+      mockLimit.mockResolvedValueOnce([
+        {
+          id: 'user-1',
+          email: 'user@example.com',
+          password: 'hashed-password',
+        },
+      ])
+
+      await requestPasswordReset({ email: 'user@example.com' })
+
+      const retiredAt = (
+        mockUpdateSet.mock.calls[0] as unknown as [{ usedAt: Date }]
+      )[0].usedAt
+      expect(retiredAt).toBeInstanceOf(Date)
+      expect(mockInsertValues).toHaveBeenCalledWith(
+        expect.objectContaining({ createdAt: retiredAt })
+      )
     })
 
     it('refuses a reset through a replaced link with the outdated-link text', async () => {

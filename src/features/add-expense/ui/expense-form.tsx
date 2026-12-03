@@ -125,6 +125,11 @@ export function ExpenseForm() {
   const [hasManualCategoryOverride, setHasManualCategoryOverride] =
     useFormDraft(DRAFT_KEY, 'hasManualCategoryOverride', false)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  // The latest committed input, read when a save comes back rejected.
+  const typedInputRef = useRef({ description, amount })
+  useEffect(() => {
+    typedInputRef.current = { description, amount }
+  })
 
   const addExpense = useExpenseStore((state) => state.addExpense)
   const runLocked = useSubmitLock()
@@ -251,14 +256,9 @@ export function ExpenseForm() {
   // Puts a rejected submission back into the form, unless the user has
   // already started the next entry.
   const restoreRejectedDraft = (draft: SubmittedDraft) => {
-    let hasNewInput = false
-    const readInput = (current: string) => {
-      if (current.trim()) hasNewInput = true
-      return current
-    }
-    setDescription(readInput)
-    setAmount(readInput)
-    if (hasNewInput) return
+    // What the user typed while the save was pending wins over the draft.
+    const typed = typedInputRef.current
+    if (typed.description.trim() || typed.amount.trim()) return
 
     setDescription(draft.description)
     setAmount(draft.amount)

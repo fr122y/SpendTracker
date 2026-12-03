@@ -194,6 +194,32 @@ describe('bucket-actions', () => {
     }
   )
 
+  it('keeps saving a stored bucket whose label was saved empty before', async () => {
+    dbModule.__mocks.transactionLegacyRows.mockResolvedValueOnce([
+      { id: 'legacy-empty', label: '', basis: 'percentage' },
+      { id: 'bucket-1', label: 'Накопления', basis: 'percentage' },
+    ])
+
+    await updateBuckets([
+      { id: 'legacy-empty', label: '', percentage: 5 },
+      { id: 'bucket-1', label: 'Накопления', percentage: 20 },
+    ])
+
+    expect(dbModule.__mocks.insertValues).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects clearing the label of a stored named bucket', async () => {
+    dbModule.__mocks.transactionLegacyRows.mockResolvedValueOnce([
+      { id: 'bucket-1', label: 'Накопления', basis: 'percentage' },
+    ])
+
+    await expect(
+      updateBuckets([{ id: 'bucket-1', label: '  ', percentage: 20 }])
+    ).rejects.toThrow('Bucket label is required')
+
+    expect(dbModule.__mocks.deleteWhere).not.toHaveBeenCalled()
+  })
+
   it('accepts a 100-character label and rejects 101', async () => {
     await updateBuckets([
       { id: 'bucket-1', label: 'н'.repeat(100), percentage: 10 },
@@ -320,7 +346,13 @@ describe('bucket-actions', () => {
 
   it('does not replace hidden legacy amounts when income is zero', async () => {
     dbModule.__mocks.transactionLegacyRows.mockResolvedValueOnce([
-      { amountKopecks: 1_500_000, salary: 0 },
+      {
+        id: 'old',
+        label: 'Старая',
+        basis: 'amount',
+        amountKopecks: 1_500_000,
+        salary: 0,
+      },
     ])
 
     await expect(
@@ -332,7 +364,13 @@ describe('bucket-actions', () => {
 
   it('does not replace hidden legacy amounts with missing stored values', async () => {
     dbModule.__mocks.transactionLegacyRows.mockResolvedValueOnce([
-      { amountKopecks: null, salary: 80_000 },
+      {
+        id: 'old',
+        label: 'Старая',
+        basis: 'amount',
+        amountKopecks: null,
+        salary: 80_000,
+      },
     ])
 
     await expect(
