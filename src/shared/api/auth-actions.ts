@@ -31,6 +31,7 @@ import {
   createEmailVerificationEmail,
   createPasswordResetEmail,
 } from '@/shared/lib/account-email-templates'
+import { getAppOrigin } from '@/shared/lib/app-origin'
 
 const registerSchema = z.object({
   name: accountNameSchema,
@@ -153,26 +154,12 @@ function scheduleAccountEmailOutboxProcessing(): void {
   })
 }
 
-function getAppOrigin(): string {
-  const configuredOrigin = process.env.APP_ORIGIN?.trim()
-
-  if (configuredOrigin) {
-    return new URL(configuredOrigin).origin
-  }
-
-  if (process.env.NODE_ENV !== 'production') {
-    return 'http://localhost:3000'
-  }
-
-  throw new Error('APP_ORIGIN is required to generate password reset URLs')
-}
-
 function createPasswordResetUrl(token: string): string {
-  return `${getAppOrigin()}/reset-password/${encodeURIComponent(token)}`
+  return `${getAppOrigin('password reset URLs')}/reset-password/${encodeURIComponent(token)}`
 }
 
 function createEmailVerificationUrl(token: string): string {
-  return `${getAppOrigin()}/verify-email/${encodeURIComponent(token)}`
+  return `${getAppOrigin('email verification URLs')}/verify-email/${encodeURIComponent(token)}`
 }
 
 async function issueEmailVerificationToken(input: {

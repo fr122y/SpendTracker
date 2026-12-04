@@ -11,6 +11,7 @@ import {
   sharedBudgetMembers,
   sharedBudgets,
 } from '@/shared/db'
+import { getAppOrigin } from '@/shared/lib/app-origin'
 
 import type {
   SharedBudgetInvitePreview,
@@ -31,22 +32,8 @@ function hashInviteToken(token: string): string {
   return createHash('sha256').update(token).digest('hex')
 }
 
-function getInviteOrigin(): string {
-  const configuredOrigin = process.env.APP_ORIGIN?.trim()
-
-  if (configuredOrigin) {
-    return new URL(configuredOrigin).origin
-  }
-
-  if (process.env.NODE_ENV !== 'production') {
-    return 'http://localhost:3000'
-  }
-
-  throw new Error('APP_ORIGIN is required to generate invite URLs')
-}
-
 function createInviteUrl(token: string): string {
-  return `${getInviteOrigin()}/invite/${encodeURIComponent(token)}`
+  return `${getAppOrigin('invite URLs')}/invite/${encodeURIComponent(token)}`
 }
 
 function addDays(date: Date, days: number): Date {

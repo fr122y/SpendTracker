@@ -144,6 +144,8 @@ Create `.env.local` in the project root (server side only, never `NEXT_PUBLIC_`)
 | `RESEND_WEBHOOK_SECRET`  | Verifies Resend webhooks at `/api/webhooks/resend`                           |
 | `CRON_SECRET`            | Authorizes the Vercel cron call to `/api/cron/account-email-outbox`          |
 
+`APP_ORIGIN` is required in Production. On a Vercel Preview without it, links use Vercel's `VERCEL_BRANCH_URL`, then `VERCEL_URL`; locally they fall back to `http://localhost:3000`.
+
 See the [account email production checklist](docs/context/ACCOUNT_EMAIL_PRODUCTION_CHECKLIST.md) for production email setup.
 
 ### Database

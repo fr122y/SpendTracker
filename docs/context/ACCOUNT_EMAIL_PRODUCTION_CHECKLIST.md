@@ -27,7 +27,10 @@ environment.
 - `ACCOUNT_EMAIL_FROM` is configured in Vercel for the target environment.
 - `APP_ORIGIN` points to the exact app origin used in account email links.
 - Production is redeployed after env var changes.
-- Preview smoke-tests use branch-specific `APP_ORIGIN` when needed.
+- `APP_ORIGIN` is required in Production; without it link generation fails.
+- Preview needs no `APP_ORIGIN`: without it, links use Vercel's
+  `VERCEL_BRANCH_URL`, then `VERCEL_URL`. Set `APP_ORIGIN` on Preview only to
+  override that host.
 
 ## Webhooks And Suppression
 
