@@ -16,6 +16,7 @@ let shouldRejectAdd = false
 let shouldRejectDelete = false
 let shouldRejectUpdate = false
 let deleteResultStatus: 'deleted' | 'project_cash_negative' = 'deleted'
+let addResultStatus: 'project_not_found' | null = null
 
 jest.mock('@/shared/lib', () => ({
   showMutationRollbackToast: jest.fn(),
@@ -24,10 +25,11 @@ jest.mock('@/shared/lib', () => ({
 jest.mock('@/shared/api', () => ({
   ...jest.requireActual('@/shared/api/query-keys'),
   getExpenses: jest.fn(),
-  addExpense: jest.fn(async () => {
+  addExpense: jest.fn(async (input: Record<string, unknown>) => {
     if (shouldRejectAdd) {
       throw new Error('add failed')
     }
+    return addResultStatus ? { status: addResultStatus } : input
   }),
   deleteExpense: jest.fn(async () => {
     if (shouldRejectDelete) {
@@ -64,6 +66,7 @@ describe('expense optimistic mutations', () => {
     shouldRejectAdd = false
     shouldRejectDelete = false
     shouldRejectUpdate = false
+    addResultStatus = null
     ;(showMutationRollbackToast as jest.Mock).mockReset()
   })
 
@@ -172,6 +175,83 @@ describe('expense optimistic mutations', () => {
     await waitFor(() => expect(result.current.isError).toBe(true))
     expect(queryClient.getQueryData(['expenses'])).toEqual(initialExpenses)
     expect(showMutationRollbackToast).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    {
+      name: 'a journal expense with a project',
+      input: { category: 'Еда', emoji: '☕' },
+    },
+    {
+      name: 'a project withdrawal',
+      input: { operationType: 'project_withdrawal' as const },
+    },
+  ])(
+    'names a deleted project and reloads the projects for $name',
+    async ({ input }) => {
+      addResultStatus = 'project_not_found'
+      const queryClient = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false },
+          mutations: { retry: false },
+        },
+      })
+      queryClient.setQueryData(['expenses'], initialExpenses)
+      queryClient.setQueryData(['projects'], [{ id: 'p1', name: 'Ремонт' }])
+
+      const { result } = renderHook(() => useAddExpense(), {
+        wrapper: createWrapper(queryClient),
+      })
+
+      act(() => {
+        result.current.mutate({
+          description: 'Кофе',
+          amount: 250,
+          date: '2026-03-21',
+          projectId: 'p1',
+          ...input,
+        })
+      })
+
+      await waitFor(() => expect(result.current.isError).toBe(true))
+      expect(queryClient.getQueryData(['expenses'])).toEqual(initialExpenses)
+      expect(showMutationRollbackToast).toHaveBeenCalledTimes(1)
+      expect(showMutationRollbackToast).toHaveBeenCalledWith(
+        'Проект удалён. Выберите другой проект.'
+      )
+      expect(queryClient.getQueryState(['projects'])?.isInvalidated).toBe(true)
+    }
+  )
+
+  it('keeps the projects cached after an add that fails for another reason', async () => {
+    shouldRejectAdd = true
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    queryClient.setQueryData(['expenses'], initialExpenses)
+    queryClient.setQueryData(['projects'], [{ id: 'p1', name: 'Ремонт' }])
+
+    const { result } = renderHook(() => useAddExpense(), {
+      wrapper: createWrapper(queryClient),
+    })
+
+    act(() => {
+      result.current.mutate({
+        description: 'Кофе',
+        amount: 250,
+        date: '2026-03-21',
+        category: 'Еда',
+        emoji: '☕',
+        projectId: 'p1',
+      })
+    })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(showMutationRollbackToast).toHaveBeenCalledWith()
+    expect(queryClient.getQueryState(['projects'])?.isInvalidated).toBe(false)
   })
 
   it('rolls back update on error and shows toast', async () => {

@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -573,6 +574,56 @@ describe('PocketsSection', () => {
     )
   })
 
+  /** Sends the purchase «Обед» with «Еда» chosen by hand. */
+  function submitManualCategoryPurchase() {
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить покупку' }))
+    fireEvent.change(screen.getByLabelText('Комментарий'), {
+      target: { value: 'Обед' },
+    })
+    fireEvent.blur(screen.getByLabelText('Комментарий'))
+    fireEvent.change(screen.getByLabelText('Сумма'), {
+      target: { value: '450' },
+    })
+    fireEvent.change(screen.getByLabelText('Категория покупки'), {
+      target: { value: 'food' },
+    })
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Добавить покупку' }).at(-1)!
+    )
+  }
+
+  it('saves the rule for a manual category only after the purchase is saved', async () => {
+    let finishSave: () => void = () => undefined
+    mockAddExpense.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishSave = resolve
+      })
+    )
+    render(<PocketsSection />)
+
+    submitManualCategoryPurchase()
+
+    await waitFor(() => expect(mockAddExpense).toHaveBeenCalledTimes(1))
+    expect(mockSaveMapping).not.toHaveBeenCalled()
+
+    await act(async () => finishSave())
+
+    await waitFor(() =>
+      expect(mockSaveMapping).toHaveBeenCalledWith('Обед', 'food')
+    )
+  })
+
+  it('saves no rule for a manual category when the purchase is rejected', async () => {
+    mockAddExpense.mockRejectedValueOnce(new Error('save failed'))
+    render(<PocketsSection />)
+
+    submitManualCategoryPurchase()
+
+    await waitFor(() => expect(mockAddExpense).toHaveBeenCalledTimes(1))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(mockSaveMapping).not.toHaveBeenCalled()
+  })
+
   it('shows an automatic category suggestion with a deliberate override', async () => {
     mockCategorize.mockReturnValue({
       found: true,
@@ -723,7 +774,12 @@ describe('PocketsSection', () => {
         within(region).getByTestId('pocket-used-pocket-1')
       ).toHaveTextContent('1 500 ₽')
 
-      fireEvent.click(screen.getByRole('button', { name: 'Удалить операцию' }))
+      // A keyboard user opens the confirmation from the focused row button.
+      const deleteButton = screen.getByRole('button', {
+        name: 'Удалить операцию',
+      })
+      act(() => deleteButton.focus())
+      fireEvent.click(deleteButton)
       fireEvent.click(
         within(screen.getByRole('alertdialog')).getByRole('button', {
           name: 'Удалить',
@@ -738,6 +794,14 @@ describe('PocketsSection', () => {
       expect(
         within(region).getByTestId('pocket-remaining-pocket-1')
       ).toHaveTextContent(id === 'purchase-1' ? '700 ₽' : '-200 ₽')
+      // The deleted row was the only one: focus stays in its history.
+      await waitFor(() =>
+        expect(
+          screen.getByLabelText(
+            history === 'Покупки' ? 'История покупок' : 'История переводов'
+          )
+        ).toHaveFocus()
+      )
     }
   )
 

@@ -75,19 +75,33 @@ export function useExpenses() {
   })
 }
 
+export const PROJECT_NOT_FOUND_MESSAGE =
+  'Проект удалён. Выберите другой проект.'
+
+/** The server refused the operation: its project is gone. */
+export class ProjectNotFoundError extends Error {
+  constructor() {
+    super(PROJECT_NOT_FOUND_MESSAGE)
+    this.name = 'ProjectNotFoundError'
+  }
+}
+
 export function useAddExpense() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (data: AddExpenseInput) =>
-      addExpenseAction(
+    mutationFn: async (data: AddExpenseInput) => {
+      const result = await addExpenseAction(
         await resolveIdFields(data, [
           'pocketId',
           'projectId',
           'sharedBudgetId',
           'sharedBudgetCategoryId',
         ])
-      ),
+      )
+      if ('status' in result) throw new ProjectNotFoundError()
+      return result
+    },
     onMutate: async (data) => {
       await queryClient.cancelQueries({ queryKey: queryKeys.expenses.all })
       const previous = queryClient.getQueryData<Expense[]>(
@@ -120,6 +134,15 @@ export function useAddExpense() {
     onError: (error, _data, context) => {
       queryClient.setQueryData(queryKeys.expenses.all, context?.previous)
       context?.pending.reject()
+      if (error instanceof ProjectNotFoundError) {
+        // The project was deleted elsewhere: drop it from every project
+        // choice of this tab.
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.projects.all,
+        })
+        showMutationRollbackToast(error.message)
+        return
+      }
       if (!isPendingIdLostError(error)) showMutationRollbackToast()
     },
     onSettled: () => {
