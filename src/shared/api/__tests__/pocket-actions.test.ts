@@ -56,6 +56,7 @@ import { auth } from '@/shared/auth'
 import { db, pocketMonthBudgets, pockets } from '@/shared/db'
 
 import {
+  archivePocket,
   createPocket,
   getPockets,
   initializePocketMonthBudget,
@@ -556,6 +557,67 @@ describe('pocket-actions', () => {
     ).rejects.toThrow('Pocket is archived')
     expect(assertCanUsePocket).toHaveBeenCalledWith('pocket-1', 'user-1')
     expect(mockDb.update).not.toHaveBeenCalled()
+  })
+
+  describe('archivePocket', () => {
+    function setMockArchiveUpdate(written: Array<{ id: string }>) {
+      const returning = jest.fn().mockResolvedValue(written)
+      const where = jest.fn(() => ({ returning }))
+      const set = jest.fn(() => ({ where }))
+      mockDb.update.mockReturnValueOnce({ set })
+      return { set, where, returning }
+    }
+
+    it('archives only an active pocket of the signed-in user', async () => {
+      const { set, where } = setMockArchiveUpdate([{ id: 'pocket-1' }])
+
+      await expect(archivePocket('pocket-1')).resolves.toBeUndefined()
+
+      expect(mockDb.update).toHaveBeenCalledWith(pockets)
+      expect(set).toHaveBeenCalledWith({ archivedAt: expect.any(Date) })
+      expect(where).toHaveBeenCalledWith({
+        conditions: [
+          { column: pockets.id, value: 'pocket-1' },
+          { column: pockets.userId, value: 'user-1' },
+          { isNull: pockets.archivedAt },
+        ],
+      })
+      expect(getPocketForUser).not.toHaveBeenCalled()
+    })
+
+    it('treats a pocket that is already archived as archived', async () => {
+      setMockArchiveUpdate([])
+      ;(getPocketForUser as jest.Mock).mockResolvedValueOnce({
+        id: 'pocket-1',
+        archivedAt: new Date('2026-02-01T00:00:00.000Z'),
+      })
+
+      await expect(archivePocket('pocket-1')).resolves.toBeUndefined()
+      expect(getPocketForUser).toHaveBeenCalledWith('pocket-1', 'user-1')
+    })
+
+    it('fails when no row changed and the pocket is still active', async () => {
+      setMockArchiveUpdate([])
+      ;(getPocketForUser as jest.Mock).mockResolvedValueOnce({
+        id: 'pocket-1',
+        archivedAt: null,
+      })
+
+      await expect(archivePocket('pocket-1')).rejects.toThrow(
+        'Pocket could not be archived'
+      )
+    })
+
+    it('reports a pocket of another user as not found', async () => {
+      setMockArchiveUpdate([])
+      ;(getPocketForUser as jest.Mock).mockRejectedValueOnce(
+        new Error('Pocket not found')
+      )
+
+      await expect(archivePocket('pocket-other')).rejects.toThrow(
+        'Pocket not found'
+      )
+    })
   })
 
   describe('restorePocket', () => {

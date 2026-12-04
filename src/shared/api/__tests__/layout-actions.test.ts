@@ -42,6 +42,8 @@ import { DEFAULT_LAYOUT, normalizeLayoutConfig } from '@/shared/lib'
 
 import { getLayoutConfig, updateLayoutConfig } from '../layout-actions'
 
+import type { LayoutConfig } from '@/shared/types'
+
 describe('layout actions', () => {
   const dbModule = jest.requireMock('@/shared/db') as {
     db: { update: jest.Mock }
@@ -49,6 +51,7 @@ describe('layout actions', () => {
       selectRows: jest.Mock
       updateReturning: jest.Mock
       updateSet: jest.Mock
+      updateWhere: jest.Mock
     }
   }
 
@@ -99,4 +102,46 @@ describe('layout actions', () => {
     await expect(getLayoutConfig()).resolves.toEqual(stored)
     expect(dbModule.db.update).not.toHaveBeenCalled()
   })
+
+  it('writes the repaired layout back when the stored one misses a widget', async () => {
+    const stale = {
+      columns: DEFAULT_LAYOUT.columns.map((column) => ({
+        ...column,
+        widgets: column.widgets.filter((widget) => widget !== 'POCKETS'),
+      })),
+    }
+    const repaired = normalizeLayoutConfig(stale)
+    expect(repaired).not.toEqual(stale)
+    dbModule.__mocks.selectRows.mockResolvedValueOnce([{ config: stale }])
+
+    await expect(getLayoutConfig()).resolves.toEqual(repaired)
+    expect(dbModule.db.update).toHaveBeenCalledTimes(1)
+    expect(dbModule.__mocks.updateSet).toHaveBeenCalledWith({
+      config: repaired,
+    })
+    expect(dbModule.__mocks.updateWhere).toHaveBeenCalledWith([
+      'layout_config.userId',
+      'user-1',
+    ])
+  })
+
+  it.each([
+    ['not an array', 'CALENDAR', 'hidden must be an array'],
+    [
+      'an unknown widget',
+      ['NOT_A_WIDGET'],
+      'hidden contains an unknown widget',
+    ],
+  ])(
+    'rejects hidden that is %s before any write',
+    async (_label, hidden, message) => {
+      await expect(
+        updateLayoutConfig({
+          ...DEFAULT_LAYOUT,
+          hidden: hidden as unknown as LayoutConfig['hidden'],
+        })
+      ).rejects.toThrow(message)
+      expect(dbModule.db.update).not.toHaveBeenCalled()
+    }
+  )
 })

@@ -469,6 +469,59 @@ describe('DashboardGrid', () => {
       expect(mockMoveWidget).not.toHaveBeenCalled()
     })
 
+    it('leaves the layout unchanged when a widget is dropped on its own place', () => {
+      render(<DashboardGrid />)
+
+      const card = widgetCard('Calendar Widget')
+      fireEvent.dragStart(card, { dataTransfer: dataTransfer() })
+      fireEvent.dragOver(card, { dataTransfer: dataTransfer() })
+      fireEvent.drop(card, { dataTransfer: dataTransfer() })
+
+      expect(mockMoveWidgetInColumn).not.toHaveBeenCalled()
+      expect(mockMoveWidget).not.toHaveBeenCalled()
+    })
+
+    const columnEndZone = (text: string) => {
+      const zone = widgetCard(text).parentElement?.lastElementChild
+      if (!zone || zone.hasAttribute('draggable')) {
+        throw new Error(`No end drop zone in the column of ${text}`)
+      }
+      return zone
+    }
+
+    it('drops a widget from another column into the end zone after the last widget', () => {
+      render(<DashboardGrid />)
+
+      fireEvent.dragStart(widgetCard('Calendar Widget'), {
+        dataTransfer: dataTransfer(),
+      })
+      const endZone = columnEndZone('Analysis Widget')
+      fireEvent.dragOver(endZone, { dataTransfer: dataTransfer() })
+      fireEvent.drop(endZone, { dataTransfer: dataTransfer() })
+
+      expect(mockMoveWidget).toHaveBeenCalledWith(
+        'CALENDAR',
+        'col-1',
+        'col-2',
+        1
+      )
+      expect(mockMoveWidgetInColumn).not.toHaveBeenCalled()
+    })
+
+    it('moves a widget to the end of its own column through the end zone', () => {
+      render(<DashboardGrid />)
+
+      fireEvent.dragStart(widgetCard('Calendar Widget'), {
+        dataTransfer: dataTransfer(),
+      })
+      const endZone = columnEndZone('Expense Log Widget')
+      fireEvent.dragOver(endZone, { dataTransfer: dataTransfer() })
+      fireEvent.drop(endZone, { dataTransfer: dataTransfer() })
+
+      expect(mockMoveWidgetInColumn).toHaveBeenCalledWith('col-1', 0, 2)
+      expect(mockMoveWidget).not.toHaveBeenCalled()
+    })
+
     it('passes the divider drag distance to the column pair resize', () => {
       render(<DashboardGrid />)
 

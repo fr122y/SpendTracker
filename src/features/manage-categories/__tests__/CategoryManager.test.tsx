@@ -50,6 +50,10 @@ let mockSharedCategories = [
   },
 ]
 
+// The real category helpers below come from a module that also imports the
+// server actions; the hooks that call them are mocked, so no action runs.
+jest.mock('@/shared/api', () => ({}))
+
 jest.mock('@/entities/category', () => ({
   useCategories: () => ({
     data: mockCategories,
@@ -70,15 +74,10 @@ jest.mock('@/entities/category', () => ({
     isFetching: mockExpenseCountFetching,
     isError: mockExpenseCountError,
   }),
-  getDefaultReassignTarget: (
-    categories: typeof mockCategories,
-    deletedId: string
-  ) => {
-    const remaining = categories.filter((category) => category.id !== deletedId)
-    return (
-      remaining.find((category) => category.name === 'Другое') ?? remaining[0]
-    )
-  },
+  // The real pure helpers, so the tests check the rules the app uses.
+  getDefaultReassignTarget: jest.requireActual<
+    typeof import('@/entities/category/model/queries')
+  >('@/entities/category/model/queries').getDefaultReassignTarget,
   useSharedBudgetCategories: () => ({
     data: mockSharedCategories,
     isLoading: false,
@@ -95,16 +94,9 @@ jest.mock('@/entities/category', () => ({
     mutate: mockArchiveSharedCategory,
     isPending: false,
   }),
-  isSharedCategoryNameDuplicate: (
-    name: string,
-    categories: typeof mockSharedCategories,
-    excludeId?: string
-  ) =>
-    categories.some(
-      (category) =>
-        category.id !== excludeId &&
-        category.name.toLowerCase() === name.trim().toLowerCase()
-    ),
+  isSharedCategoryNameDuplicate: jest.requireActual<
+    typeof import('@/entities/category/model/queries')
+  >('@/entities/category/model/queries').isSharedCategoryNameDuplicate,
   useCategoryStore: (
     selector: (state: {
       categories: typeof mockCategories
@@ -690,6 +682,42 @@ describe('CategoryManager', () => {
         color: '#4338ca',
       })
     })
+  })
+
+  it('rejects a new shared category whose name is already taken', async () => {
+    render(<CategoryManager />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Общие' }))
+    fireEvent.change(screen.getByPlaceholderText(/название/i), {
+      target: { value: '  кафе ' },
+    })
+    fireEvent.change(screen.getByPlaceholderText(/эмодзи/i), {
+      target: { value: '🍰' },
+    })
+    fireEvent.click(
+      screen.getByRole('button', { name: /добавить категорию общего бюджета/i })
+    )
+
+    expect(
+      await screen.findByText('Категория с таким названием уже существует')
+    ).toBeInTheDocument()
+    expect(mockAddSharedCategory).not.toHaveBeenCalled()
+  })
+
+  it('rejects renaming a shared category to the name of another one', async () => {
+    render(<CategoryManager />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Общие' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Изменить Продукты' }))
+    fireEvent.change(screen.getByDisplayValue('Продукты'), {
+      target: { value: 'КАФЕ' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /сохранить/i }))
+
+    expect(
+      await screen.findByText('Категория с таким названием уже существует')
+    ).toBeInTheDocument()
+    expect(mockUpdateSharedCategory).not.toHaveBeenCalled()
   })
 
   it('renames a personal category and changes its emoji and color', () => {

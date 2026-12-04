@@ -143,6 +143,76 @@ describe('getMonthlyExpenses', () => {
   })
 })
 
+describe('month boundaries', () => {
+  // A date-only string such as '2026-02-01' is parsed as UTC midnight, while
+  // getMonthlyExpenses reads the local month, so west of UTC it lands on the
+  // previous day. The fixtures carry a local midnight time instead, which
+  // keeps these month checks the same in every machine time zone.
+  const boundaryExpense = (
+    id: string,
+    date: string,
+    amount = 100
+  ): Expense => ({
+    id,
+    description: id,
+    amount,
+    date: `${date}T00:00:00`,
+    category: id,
+    emoji: '🧾',
+  })
+
+  const boundaryExpenses: Expense[] = [
+    boundaryExpense('dec-31', '2025-12-31'),
+    boundaryExpense('jan-01', '2026-01-01'),
+    boundaryExpense('jan-31', '2026-01-31'),
+    boundaryExpense('feb-01', '2026-02-01'),
+    boundaryExpense('jan-01-prev-year', '2025-01-01'),
+  ]
+
+  it('keeps the first and last day of the month and drops the neighbours', () => {
+    const result = getMonthlyExpenses(boundaryExpenses, new Date(2026, 0, 15))
+
+    expect(result.map((expense) => expense.id)).toEqual(['jan-01', 'jan-31'])
+  })
+
+  it('selects the same month regardless of the selected day', () => {
+    expect(
+      getMonthlyExpenses(boundaryExpenses, new Date(2026, 0, 1)).map(
+        (expense) => expense.id
+      )
+    ).toEqual(['jan-01', 'jan-31'])
+    expect(
+      getMonthlyExpenses(boundaryExpenses, new Date(2026, 0, 31)).map(
+        (expense) => expense.id
+      )
+    ).toEqual(['jan-01', 'jan-31'])
+  })
+
+  it('counts category stats only inside the selected month', () => {
+    const stats = getCategoryStats(boundaryExpenses, new Date(2026, 0, 31))
+
+    expect(stats.map((stat) => stat.name).sort()).toEqual(['jan-01', 'jan-31'])
+    expect(stats.every((stat) => stat.percent === 50)).toBe(true)
+  })
+
+  it('keeps 29 February of a leap year in February only', () => {
+    const expenses: Expense[] = [
+      boundaryExpense('feb-29', '2024-02-29', 400),
+      boundaryExpense('mar-01', '2024-03-01'),
+      boundaryExpense('feb-28-next-year', '2025-02-28'),
+    ]
+
+    expect(
+      getMonthlyExpenses(expenses, new Date(2024, 1, 29)).map(
+        (expense) => expense.id
+      )
+    ).toEqual(['feb-29'])
+    expect(getCategoryStats(expenses, new Date(2024, 1, 10))).toMatchObject([
+      { name: 'feb-29', value: 400, percent: 100 },
+    ])
+  })
+})
+
 describe('getPocketMonthSummary', () => {
   const purchase: Expense = {
     id: 'purchase',
@@ -981,12 +1051,58 @@ describe('weekly limit validation', () => {
 
   it('takes the week start from the local date, not UTC', () => {
     // Monday 2026-10-12 08:00 in UTC+10 is still Sunday in UTC; the client
-    // computes the Monday from its local calendar date.
+    // computes the Monday from its local calendar date. The UTC readers are
+    // made to report the previous day, so the check holds in any machine time
+    // zone, UTC included.
     const localMondayMorning = new Date(2026, 9, 12, 8, 0)
+    const previousLocalDay = (date: Date) => {
+      const previous = new Date(date.getTime())
+      previous.setDate(previous.getDate() - 1)
+      return previous
+    }
+    const pad = (value: number) => String(value).padStart(2, '0')
+    const utcSpies = [
+      jest.spyOn(Date.prototype, 'getUTCFullYear').mockImplementation(function (
+        this: Date
+      ) {
+        return previousLocalDay(this).getFullYear()
+      }),
+      jest.spyOn(Date.prototype, 'getUTCMonth').mockImplementation(function (
+        this: Date
+      ) {
+        return previousLocalDay(this).getMonth()
+      }),
+      jest.spyOn(Date.prototype, 'getUTCDate').mockImplementation(function (
+        this: Date
+      ) {
+        return previousLocalDay(this).getDate()
+      }),
+      jest.spyOn(Date.prototype, 'getUTCDay').mockImplementation(function (
+        this: Date
+      ) {
+        return previousLocalDay(this).getDay()
+      }),
+      jest.spyOn(Date.prototype, 'toISOString').mockImplementation(function (
+        this: Date
+      ) {
+        const previous = previousLocalDay(this)
+        return `${previous.getFullYear()}-${pad(previous.getMonth() + 1)}-${pad(
+          previous.getDate()
+        )}T22:00:00.000Z`
+      }),
+    ]
 
-    expect(getWeekBoundaries(localMondayMorning).start).toBe('2026-10-12')
-    expect(isWeekStartDate(getWeekBoundaries(localMondayMorning).start)).toBe(
-      true
-    )
+    let boundaries: { start: string; end: string }
+    try {
+      expect(localMondayMorning.toISOString().slice(0, 10)).toBe('2026-10-11')
+      boundaries = getWeekBoundaries(localMondayMorning)
+    } finally {
+      utcSpies.forEach((spy) => spy.mockRestore())
+    }
+
+    expect(boundaries).toEqual({ start: '2026-10-12', end: '2026-10-18' })
+    // isWeekStartDate reads a UTC-built date on purpose, so it runs after the
+    // UTC readers are restored.
+    expect(isWeekStartDate(boundaries.start)).toBe(true)
   })
 })

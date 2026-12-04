@@ -8,6 +8,7 @@ import {
   TIMEOUT,
 } from './utils/expenses'
 import {
+  expectLayoutForViewport,
   expectVisibleColumns,
   expectNoHorizontalScroll,
 } from './utils/viewport-helpers'
@@ -29,10 +30,7 @@ test.describe('Viewport Resize Adaptation Tests', () => {
     // Resize to tablet
     await page.setViewportSize({ width: 768, height: 1024 })
 
-    // Wait for resize to take effect
-    await page.waitForTimeout(200)
-
-    // Verify tablet layout (2 columns)
+    // Verify (polls until the new layout replaces the old one) tablet layout (2 columns)
     await expectVisibleColumns(page, 2)
     await expectNoHorizontalScroll(page)
   })
@@ -48,10 +46,7 @@ test.describe('Viewport Resize Adaptation Tests', () => {
     // Resize to desktop
     await page.setViewportSize({ width: 1280, height: 720 })
 
-    // Wait for resize to take effect
-    await page.waitForTimeout(200)
-
-    // Verify desktop layout (3+ columns)
+    // Verify (polls until the new layout replaces the old one) desktop layout (3+ columns)
     await expectVisibleColumns(page, 3)
     await expectNoHorizontalScroll(page)
   })
@@ -67,10 +62,7 @@ test.describe('Viewport Resize Adaptation Tests', () => {
     // Resize to mobile
     await page.setViewportSize({ width: 375, height: 667 })
 
-    // Wait for resize to take effect
-    await page.waitForTimeout(200)
-
-    // Verify mobile layout (1 column)
+    // Verify (polls until the new layout replaces the old one) mobile layout (1 column)
     await expectVisibleColumns(page, 1)
     await expectNoHorizontalScroll(page)
   })
@@ -108,7 +100,7 @@ test.describe('Viewport Resize Adaptation Tests', () => {
 
     for (const viewport of viewports) {
       await page.setViewportSize(viewport)
-      await page.waitForTimeout(150)
+      await expectLayoutForViewport(page, viewport.width)
 
       // Layout should not break
       await expectNoHorizontalScroll(page)
@@ -137,7 +129,7 @@ test.describe('Viewport Resize Adaptation Tests', () => {
 
     // Resize to tablet
     await page.setViewportSize({ width: 768, height: 1024 })
-    await page.waitForTimeout(200)
+    await expectLayoutForViewport(page, 768)
 
     // Edit mode state should persist (button text should still be "Готово")
     await expect(header.getByRole('button', { name: /Готово/ })).toBeVisible()
@@ -158,14 +150,14 @@ test.describe('Viewport Resize Adaptation Tests', () => {
 
     // Resize to tablet
     await page.setViewportSize({ width: 768, height: 1024 })
-    await page.waitForTimeout(200)
+    await expectLayoutForViewport(page, 768)
 
     // Drag handles should NOT be visible on tablet
     await expect(dragHandles).toHaveCount(0)
 
     // Resize back to desktop
     await page.setViewportSize({ width: 1280, height: 720 })
-    await page.waitForTimeout(200)
+    await expectLayoutForViewport(page, 1280)
 
     // Drag handles should be visible again
     await expect(dragHandles.first()).toBeVisible()

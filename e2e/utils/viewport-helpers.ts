@@ -22,27 +22,35 @@ export function getViewportCategory(width: number): ViewportCategory {
 
 /**
  * Verifies no horizontal scroll exists on the page
- * Tests that content fits within viewport width
+ * Tests that content fits within viewport width.
+ * Polls the overflow (content width minus viewport width, 1px rounding
+ * tolerance), so a check right after a resize waits out the relayout instead
+ * of measuring the old layout once. Callers that resized the page should
+ * first wait for the new layout with `expectLayoutForViewport`, so a layout
+ * that never switches cannot pass on its old width.
  */
 export async function expectNoHorizontalScroll(page: Page): Promise<void> {
-  const scrollWidth = await page.evaluate(() => {
-    const body = document.body
-    const html = document.documentElement
-    return {
-      scrollWidth: Math.max(
-        body.scrollWidth,
-        body.offsetWidth,
-        html.clientWidth,
-        html.scrollWidth,
-        html.offsetWidth
-      ),
-      clientWidth: html.clientWidth,
-    }
-  })
-
-  expect(scrollWidth.scrollWidth).toBeLessThanOrEqual(
-    scrollWidth.clientWidth + 1 // +1 for rounding tolerance
-  )
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const body = document.body
+          const html = document.documentElement
+          const scrollWidth = Math.max(
+            body.scrollWidth,
+            body.offsetWidth,
+            html.clientWidth,
+            html.scrollWidth,
+            html.offsetWidth
+          )
+          return scrollWidth - html.clientWidth
+        }),
+      {
+        message: 'page content is wider than the viewport',
+        timeout: 10000,
+      }
+    )
+    .toBeLessThanOrEqual(1)
 }
 
 /**
@@ -87,49 +95,89 @@ export async function expectVisibleColumns(
   })
 
   await expect
-    .poll(
-      () =>
-        page.evaluate(() => {
-          const grid = document.querySelector('[data-grid-container]')
-          if (!grid) return 0
-
-          const cards: Element[] = []
-          const visit = (el: Element) => {
-            for (const child of Array.from(el.children)) {
-              const style = window.getComputedStyle(child)
-              if (
-                style.display === 'flex' &&
-                style.flexDirection === 'column'
-              ) {
-                cards.push(...Array.from(child.children))
-              } else {
-                visit(child)
-              }
-            }
-          }
-          visit(grid)
-
-          const boxes = cards
-            .map((card) => card.getBoundingClientRect())
-            .filter((box) => box.width > 0 && box.height > 0)
-          if (boxes.length === 0) return 0
-
-          const columns: { left: number; right: number }[] = []
-          for (const box of boxes) {
-            const column = columns.find((c) => Math.abs(c.left - box.left) <= 4)
-            if (column) column.right = Math.max(column.right, box.right)
-            else columns.push({ left: box.left, right: box.right })
-          }
-
-          columns.sort((a, b) => a.left - b.left)
-          for (let i = 1; i < columns.length; i++) {
-            if (columns[i].left < columns[i - 1].right - 1) return -1
-          }
-          return columns.length
-        }),
-      { timeout: 10000 }
-    )
+    .poll(async () => (await readGridLayout(page)).columns, { timeout: 10000 })
     .toBe(expectedCount)
+}
+
+/**
+ * Waits until the dashboard shows the layout of the given viewport width:
+ * the mobile accordion (block container, 1 column), the tablet grid (CSS
+ * grid, 2 columns) or the desktop column stacks (flex row, 2+ columns).
+ * The desktop column count is the user's saved layout, so it is not fixed.
+ * Uses the width breakpoints only; the specs resize to portrait sizes, where
+ * the app's landscape-phone rule does not apply.
+ * Call it after `page.setViewportSize` instead of a fixed `waitForTimeout`.
+ */
+export async function expectLayoutForViewport(
+  page: Page,
+  width: number
+): Promise<void> {
+  await expect(page.locator('[data-grid-container]')).toBeVisible({
+    timeout: 10000,
+  })
+
+  await expect
+    .poll(
+      async () => {
+        const { display, columns } = await readGridLayout(page)
+        if (display === 'block' && columns === 1) return 'mobile'
+        if (display === 'grid' && columns === 2) return 'tablet'
+        if (display === 'flex' && columns >= 2) return 'desktop'
+        return `${display}, ${columns} columns`
+      },
+      { message: `layout for ${width}px`, timeout: 10000 }
+    )
+    .toBe(getViewportCategory(width))
+}
+
+/**
+ * Reads the grid container's CSS display and its geometric column count
+ * (see `expectVisibleColumns`); `columns` is 0 without cards and -1 when
+ * columns overlap.
+ */
+async function readGridLayout(
+  page: Page
+): Promise<{ display: string; columns: number }> {
+  return page.evaluate(() => {
+    const grid = document.querySelector('[data-grid-container]')
+    if (!grid) return { display: 'none', columns: 0 }
+    const display = window.getComputedStyle(grid).display
+
+    const countColumns = (): number => {
+      const cards: Element[] = []
+      const visit = (el: Element) => {
+        for (const child of Array.from(el.children)) {
+          const style = window.getComputedStyle(child)
+          if (style.display === 'flex' && style.flexDirection === 'column') {
+            cards.push(...Array.from(child.children))
+          } else {
+            visit(child)
+          }
+        }
+      }
+      visit(grid)
+
+      const boxes = cards
+        .map((card) => card.getBoundingClientRect())
+        .filter((box) => box.width > 0 && box.height > 0)
+      if (boxes.length === 0) return 0
+
+      const columns: { left: number; right: number }[] = []
+      for (const box of boxes) {
+        const column = columns.find((c) => Math.abs(c.left - box.left) <= 4)
+        if (column) column.right = Math.max(column.right, box.right)
+        else columns.push({ left: box.left, right: box.right })
+      }
+
+      columns.sort((a, b) => a.left - b.left)
+      for (let i = 1; i < columns.length; i++) {
+        if (columns[i].left < columns[i - 1].right - 1) return -1
+      }
+      return columns.length
+    }
+
+    return { display, columns: countColumns() }
+  })
 }
 
 /**

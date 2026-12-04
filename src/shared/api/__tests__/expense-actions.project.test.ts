@@ -433,6 +433,49 @@ describe('expense-actions project cash on hand', () => {
     expect(dbModule.__mocks.txUpdateSet).toHaveBeenCalledWith({ amount: 3000 })
   })
 
+  it('checks both projects in a stable order when a withdrawal moves between them', async () => {
+    dbModule.__mocks.existingWhere.mockResolvedValueOnce([
+      {
+        userId: 'user-1',
+        amount: 1000,
+        projectId: 'project-b',
+        pocketId: null,
+        sharedBudgetId: null,
+        sharedBudgetCategoryId: null,
+        operationType: 'project_withdrawal',
+      },
+    ])
+
+    await updateExpense('withdrawal-1', { projectId: 'project-a' })
+
+    // The new project gets the operation's cash effect; the old one is only
+    // locked and checked without it.
+    expect(assertCash.mock.calls).toEqual([
+      [
+        dbModule.__transaction,
+        {
+          userId: 'user-1',
+          projectId: 'project-a',
+          excludeExpenseId: 'withdrawal-1',
+          delta: 1000,
+        },
+      ],
+      [
+        dbModule.__transaction,
+        {
+          userId: 'user-1',
+          projectId: 'project-b',
+          excludeExpenseId: 'withdrawal-1',
+          delta: 0,
+        },
+      ],
+    ])
+    expect(dbModule.__mocks.txUpdateSet).toHaveBeenCalledWith({
+      projectId: 'project-a',
+    })
+    expect(dbModule.__mocks.updateSet).not.toHaveBeenCalled()
+  })
+
   it('updates personal expenses without a project lock', async () => {
     dbModule.__mocks.existingWhere.mockResolvedValueOnce([
       {

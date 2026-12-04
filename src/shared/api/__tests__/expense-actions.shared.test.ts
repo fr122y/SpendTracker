@@ -584,6 +584,115 @@ describe('expense-actions shared budget access', () => {
     expect(dbModule.__mocks.updateSet).not.toHaveBeenCalled()
   })
 
+  describe('updateExpense of a pocket operation', () => {
+    const pocketPurchase = {
+      userId: 'user-1',
+      amount: 540,
+      projectId: null,
+      pocketId: 'pocket-1',
+      sharedBudgetId: null,
+      sharedBudgetCategoryId: null,
+      operationType: 'expense',
+      description: 'Покупка',
+    }
+
+    const mockCategoryLookup = (
+      rows: Array<{ name: string; emoji: string }>
+    ) => {
+      dbModule.db.select
+        .mockImplementationOnce(makeExpenseSelect)
+        .mockImplementationOnce(() => ({
+          from: jest.fn(() => ({ where: dbModule.__mocks.categoryWhere })),
+        }))
+      dbModule.__mocks.expenseWhere.mockResolvedValueOnce([pocketPurchase])
+      dbModule.__mocks.categoryWhere.mockResolvedValueOnce(rows)
+    }
+
+    it('stores the name and emoji of the user category, not the client emoji', async () => {
+      mockCategoryLookup([{ name: 'Продукты', emoji: '🛒' }])
+
+      await updateExpense('purchase-1', { category: 'Продукты', emoji: '❌' })
+
+      expect(dbModule.__mocks.categoryWhere).toHaveBeenCalledTimes(1)
+      expect(dbModule.__mocks.updateSet).toHaveBeenCalledWith({
+        category: 'Продукты',
+        emoji: '🛒',
+      })
+    })
+
+    it('looks the category up among the categories of the signed-in user', async () => {
+      const drizzle = jest.requireMock('drizzle-orm') as {
+        and: jest.Mock
+        eq: jest.Mock
+      }
+      drizzle.and.mockImplementation((...conditions: unknown[]) => ({
+        and: conditions,
+      }))
+      drizzle.eq.mockImplementation((column: unknown, value: unknown) => ({
+        eq: [column, value],
+      }))
+      mockCategoryLookup([{ name: 'Продукты', emoji: '🛒' }])
+
+      try {
+        await updateExpense('purchase-1', { category: 'Продукты' })
+      } finally {
+        drizzle.and.mockImplementation(() => ({}))
+        drizzle.eq.mockImplementation(() => ({}))
+      }
+
+      expect(dbModule.__mocks.categoryWhere).toHaveBeenCalledWith({
+        and: [
+          { eq: ['category.userId', 'user-1'] },
+          { eq: ['category.name', 'Продукты'] },
+        ],
+      })
+    })
+
+    it('rejects a category the user does not have before writing', async () => {
+      mockCategoryLookup([])
+
+      await expect(
+        updateExpense('purchase-1', { category: 'Нет такой', emoji: '❌' })
+      ).rejects.toThrow('Pocket purchase category not found')
+      expect(dbModule.__mocks.updateSet).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['the pocket link', { pocketId: 'pocket-2' }],
+      ['the operation type', { operationType: 'project_return' as const }],
+      ['the project link', { projectId: 'project-1' }],
+    ])('rejects a change of %s before writing', async (_label, patch) => {
+      dbModule.__mocks.expenseWhere.mockResolvedValueOnce([pocketPurchase])
+
+      await expect(updateExpense('purchase-1', patch)).rejects.toThrow(
+        'Pocket operation type and link cannot be changed'
+      )
+      expect(dbModule.__mocks.updateSet).not.toHaveBeenCalled()
+    })
+
+    it('rejects category metadata on a pocket transfer before writing', async () => {
+      dbModule.__mocks.expenseWhere.mockResolvedValueOnce([
+        { ...pocketPurchase, operationType: 'pocket_transfer' },
+      ])
+
+      await expect(
+        updateExpense('transfer-1', { category: 'Продукты' })
+      ).rejects.toThrow('Pocket transfer category metadata cannot be changed')
+      expect(dbModule.__mocks.updateSet).not.toHaveBeenCalled()
+    })
+
+    it('rejects turning an operation without a pocket into a pocket transfer', async () => {
+      dbModule.__mocks.expenseWhere.mockResolvedValueOnce([
+        { ...pocketPurchase, pocketId: null },
+      ])
+
+      await expect(
+        updateExpense('expense-1', { operationType: 'pocket_transfer' })
+      ).rejects.toThrow('Pocket transfer requires an existing pocket link')
+      expect(dbModule.__mocks.updateSet).not.toHaveBeenCalled()
+    })
+  })
+
   it('rejects deleting an operation of an archived pocket', async () => {
     dbModule.__mocks.expenseWhere.mockResolvedValueOnce([
       { userId: 'user-1', sharedBudgetId: null, pocketId: 'pocket-1' },

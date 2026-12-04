@@ -11,7 +11,10 @@ import {
   TIMEOUT,
   uniqueAmount,
 } from './utils/expenses'
-import { expectNoHorizontalScroll } from './utils/viewport-helpers'
+import {
+  expectLayoutForViewport,
+  expectNoHorizontalScroll,
+} from './utils/viewport-helpers'
 
 import type { Locator, Page } from '@playwright/test'
 
@@ -42,36 +45,43 @@ test.describe('No Horizontal Scroll Tests', () => {
 
   test('mobile small (375px) has no horizontal scroll', async ({ page }) => {
     await page.setViewportSize(VIEWPORTS.mobile_small)
+    await expectLayoutForViewport(page, VIEWPORTS.mobile_small.width)
     await expectNoHorizontalScroll(page)
   })
 
   test('mobile medium (393px) has no horizontal scroll', async ({ page }) => {
     await page.setViewportSize(VIEWPORTS.mobile_medium)
+    await expectLayoutForViewport(page, VIEWPORTS.mobile_medium.width)
     await expectNoHorizontalScroll(page)
   })
 
   test('mobile large (430px) has no horizontal scroll', async ({ page }) => {
     await page.setViewportSize(VIEWPORTS.mobile_large)
+    await expectLayoutForViewport(page, VIEWPORTS.mobile_large.width)
     await expectNoHorizontalScroll(page)
   })
 
   test('tablet small (768px) has no horizontal scroll', async ({ page }) => {
     await page.setViewportSize(VIEWPORTS.tablet_small)
+    await expectLayoutForViewport(page, VIEWPORTS.tablet_small.width)
     await expectNoHorizontalScroll(page)
   })
 
   test('tablet large (1024px) has no horizontal scroll', async ({ page }) => {
     await page.setViewportSize(VIEWPORTS.tablet_large)
+    await expectLayoutForViewport(page, VIEWPORTS.tablet_large.width)
     await expectNoHorizontalScroll(page)
   })
 
   test('desktop (1280px) has no horizontal scroll', async ({ page }) => {
     await page.setViewportSize(VIEWPORTS.desktop)
+    await expectLayoutForViewport(page, VIEWPORTS.desktop.width)
     await expectNoHorizontalScroll(page)
   })
 
   test('desktop large (1920px) has no horizontal scroll', async ({ page }) => {
     await page.setViewportSize(VIEWPORTS.desktop_large)
+    await expectLayoutForViewport(page, VIEWPORTS.desktop_large.width)
     await expectNoHorizontalScroll(page)
   })
 
@@ -333,13 +343,15 @@ test.describe('No Horizontal Scroll Tests', () => {
 
       for (const viewport of testViewports) {
         await page.setViewportSize(viewport)
-        await page.waitForTimeout(200)
+        await expectLayoutForViewport(page, viewport.width)
 
         // Only desktop supports edit mode with drag handles
         if (viewport.width >= 1280) {
           const header = page.getByRole('banner')
           await header.getByRole('button', { name: /Редактировать/ }).click()
-          await page.waitForTimeout(200)
+          await expect(
+            header.getByRole('button', { name: /Готово/ })
+          ).toBeVisible(TIMEOUT)
         }
 
         await expectNoHorizontalScroll(page)
