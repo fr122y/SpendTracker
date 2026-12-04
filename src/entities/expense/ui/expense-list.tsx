@@ -32,8 +32,22 @@ export function ExpenseList({
   onOpenEditor,
   canUndoDelete = false,
 }: ExpenseListProps) {
+  // Both branches render the same list element, so a row deleted last hands
+  // focus to the list instead of to the page body.
+  const listProps = {
+    'data-focus-row-list': '',
+    tabIndex: -1,
+  }
+
   if (expenses.length === 0) {
-    return <div className="py-8 text-center text-zinc-500">Нет расходов</div>
+    return (
+      <div
+        {...listProps}
+        className="rounded-lg py-8 text-center text-zinc-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+      >
+        Нет расходов
+      </div>
+    )
   }
 
   const sortedExpenses = [...expenses].sort(
@@ -41,7 +55,10 @@ export function ExpenseList({
   )
 
   return (
-    <div className="flex flex-col gap-2">
+    <div
+      {...listProps}
+      className="flex flex-col gap-2 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+    >
       {sortedExpenses.map((expense) => (
         <ExpenseCard
           key={expense.id}
