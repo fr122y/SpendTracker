@@ -2,11 +2,7 @@ const mockHash = jest.fn()
 const mockAfter = jest.fn((callback: () => unknown) => {
   void callback
 })
-const mockEq = jest.fn((left: unknown, right: unknown) => {
-  void left
-  void right
-  return 'eq'
-})
+const mockEq = jest.fn((left: unknown, right: unknown) => ['eq', left, right])
 const mockSeedUserDefaults = jest.fn()
 
 const mockLimit = jest.fn()
@@ -288,7 +284,7 @@ describe('registerUser', () => {
       password: 'password123',
     })
 
-    expect(mockWhere).toHaveBeenCalledWith('eq')
+    expect(mockWhere).toHaveBeenCalledWith(['eq', 'email', 'test@example.com'])
     const insertedPayload = mockInsertValues.mock.calls[0][0]
     expect(insertedPayload.email).toBe('test@example.com')
   })

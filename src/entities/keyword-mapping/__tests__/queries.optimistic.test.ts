@@ -26,22 +26,7 @@ jest.mock('@/shared/lib', () => ({
 }))
 
 jest.mock('@/shared/api', () => ({
-  queryKeys: {
-    keywordMappings: { all: ['keyword-mappings'] },
-    sharedKeywordMappings: {
-      list: (sharedBudgetId: string) => [
-        'shared-keyword-mappings',
-        sharedBudgetId,
-      ],
-    },
-    categories: { all: ['categories'] },
-    sharedBudgetCategories: {
-      list: (sharedBudgetId: string) => [
-        'shared-budget-categories',
-        sharedBudgetId,
-      ],
-    },
-  },
+  ...jest.requireActual('@/shared/api/query-keys'),
   getKeywordMappings: jest.fn(),
   getSharedKeywordMappings: jest.fn(),
   saveKeywordMapping: jest.fn(async () => {

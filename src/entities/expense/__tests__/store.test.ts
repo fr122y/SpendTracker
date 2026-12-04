@@ -9,7 +9,7 @@ import type { Expense } from '@/shared/types'
 let expenses: Expense[] = []
 
 jest.mock('@/shared/api', () => ({
-  queryKeys: { expenses: { all: ['expenses'] } },
+  ...jest.requireActual('@/shared/api/query-keys'),
   getExpenses: jest.fn(async () => expenses),
   addExpense: jest.fn(async (expense: Omit<Expense, 'id'>) => {
     const nextExpense = {

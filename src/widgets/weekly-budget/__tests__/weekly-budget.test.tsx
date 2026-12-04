@@ -493,20 +493,25 @@ describe('WeeklyBudget', () => {
 
     it('applies correct styling when under budget', () => {
       mockWeeklyLimit = 10000
-      const { container } = render(<WeeklyBudget />)
+      render(<WeeklyBudget />)
 
-      const spentSection =
-        screen.getAllByText(/Личный бюджет:/)[0].parentElement
-      expect(spentSection).toBeTruthy()
-      expect(container.innerHTML).toContain('text-emerald-400')
+      // The spent / limit amount next to the personal budget title.
+      const spentAmount = screen
+        .getAllByText(/Личный бюджет:/)[0]
+        .querySelector('span')
+      expect(spentAmount).toHaveClass('text-emerald-400')
+      expect(spentAmount).not.toHaveClass('text-red-400')
     })
 
     it('applies red styling when over budget', () => {
       mockWeeklyLimit = 2000
-      const { container } = render(<WeeklyBudget />)
+      render(<WeeklyBudget />)
 
-      // Both spent and remaining should have red styling
-      expect(container.innerHTML).toContain('text-red-400')
+      const spentAmount = screen
+        .getAllByText(/Личный бюджет:/)[0]
+        .querySelector('span')
+      expect(spentAmount).toHaveClass('text-red-400')
+      expect(spentAmount).not.toHaveClass('text-emerald-400')
     })
   })
 
@@ -561,9 +566,8 @@ describe('WeeklyBudget', () => {
       fireEvent.change(input, { target: { value: 'invalid' } })
       fireEvent.blur(input)
 
-      // Invalid input is not applied - setWeeklyLimit may be called with current valid value
-      // The important thing is that invalid input doesn't corrupt the stored value
-      expect(mockSetWeeklyLimit).not.toHaveBeenCalledWith(NaN)
+      // Invalid input is not applied: nothing is saved.
+      expect(mockSetWeeklyLimit).not.toHaveBeenCalled()
     })
 
     it('saves nothing when the limit field is left unchanged', () => {

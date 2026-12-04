@@ -1,6 +1,6 @@
 import { renderHook } from '@testing-library/react'
 
-import { useCategorize } from '@/entities/category/model/use-categorize'
+import { useCategorize, useSharedCategorize } from '../model/use-categorize'
 
 const mockMutateAsync = jest.fn()
 const mockMatcher = jest.fn()
@@ -75,5 +75,34 @@ describe('useCategorize', () => {
 
     const { result } = renderHook(() => useCategorize())
     expect(result.current.mappingsLoaded).toBe(false)
+  })
+})
+
+describe('useSharedCategorize', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  it('saves a mapping to the selected shared budget', async () => {
+    const { useSaveSharedKeywordMapping } = jest.requireMock(
+      '@/entities/keyword-mapping'
+    )
+    const { result } = renderHook(() => useSharedCategorize('budget-1'))
+
+    await result.current.saveMappingAndGetResult('кофе', 'c2')
+
+    expect(useSaveSharedKeywordMapping).toHaveBeenCalledWith('budget-1')
+    expect(mockMutateAsync).toHaveBeenCalledWith({
+      keyword: 'кофе',
+      categoryId: 'c2',
+    })
+  })
+
+  it('does not save a mapping without a shared budget', async () => {
+    const { result } = renderHook(() => useSharedCategorize(undefined))
+
+    await result.current.saveMappingAndGetResult('кофе', 'c2')
+
+    expect(mockMutateAsync).not.toHaveBeenCalled()
   })
 })

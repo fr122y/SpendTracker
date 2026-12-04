@@ -74,6 +74,26 @@ async function fillExpense(
   }
 }
 
+/**
+ * Removes a row a failed test left behind. Best effort: an error here must
+ * not replace the failure that brought the test to its cleanup.
+ */
+async function removeLeftover(
+  page: Page,
+  description: string,
+  amount: number
+): Promise<void> {
+  try {
+    await page.goto('/')
+    await openJournal(page)
+    if ((await expenseRows(page, description, amount).count()) > 0) {
+      await deleteExpense(page, description, amount)
+    }
+  } catch {
+    // The test failure is the one to report.
+  }
+}
+
 function submitButton(page: Page) {
   return journalForm(page).getByRole('button', {
     name: 'Добавить',
@@ -135,48 +155,57 @@ test.describe('Tabs, session and offline', () => {
     while ((await expenseRows(page, DESCRIPTION, amount).count()) > 0) {
       amount = uniqueAmount()
     }
-    await context.clearCookies({ name: /authjs\.session-token/ })
+    let cleaned = false
+    try {
+      await context.clearCookies({ name: /authjs\.session-token/ })
 
-    await fillExpense(page, DESCRIPTION, amount)
-    await submitButton(page).click()
+      await fillExpense(page, DESCRIPTION, amount)
+      await submitButton(page).click()
 
-    await expect(page).toHaveURL(
-      /\/login\?callbackUrl=%2F[^&]*&reason=session-expired$/,
-      TIMEOUT
-    )
-    await expect(
-      page.getByText('Сессия истекла — войдите снова').first()
-    ).toBeVisible()
+      await expect(page).toHaveURL(
+        /\/login\?callbackUrl=%2F[^&]*&reason=session-expired$/,
+        TIMEOUT
+      )
+      await expect(
+        page.getByText('Сессия истекла — войдите снова').first()
+      ).toBeVisible()
 
-    await page.getByPlaceholder('Email').fill(credentials.email)
-    await page.getByPlaceholder('Пароль').fill(credentials.password)
-    await page.getByRole('button', { name: 'Войти', exact: true }).click()
-    await expect(page).not.toHaveURL(/\/login/, { timeout: 15000 })
+      await page.getByPlaceholder('Email').fill(credentials.email)
+      await page.getByPlaceholder('Пароль').fill(credentials.password)
+      await page.getByRole('button', { name: 'Войти', exact: true }).click()
+      await expect(page).not.toHaveURL(/\/login/, { timeout: 15000 })
 
-    await openJournal(page)
-    const form = journalForm(page)
-    await expect(form.getByLabel('Описание расхода')).toHaveValue(
-      DESCRIPTION,
-      TIMEOUT
-    )
-    await expect(form.getByLabel('Сумма расхода')).toHaveValue(String(amount))
+      await openJournal(page)
+      const form = journalForm(page)
+      await expect(form.getByLabel('Описание расхода')).toHaveValue(
+        DESCRIPTION,
+        TIMEOUT
+      )
+      await expect(form.getByLabel('Сумма расхода')).toHaveValue(String(amount))
 
-    // Submit at once, while the dashboard is still loading: the save waits
-    // for the categories instead of being dropped.
-    const saved = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'POST' &&
-        (response.request().postData() ?? '').includes(`"amount":${amount}`)
-    )
-    await submitButton(page).click()
-    expect((await saved).ok()).toBe(true)
-    await expect(form.getByLabel('Описание расхода')).toHaveValue('', TIMEOUT)
+      // Submit at once, while the dashboard is still loading: the save waits
+      // for the categories instead of being dropped.
+      const saved = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          (response.request().postData() ?? '').includes(`"amount":${amount}`)
+      )
+      await submitButton(page).click()
+      expect((await saved).ok()).toBe(true)
+      await expect(form.getByLabel('Описание расхода')).toHaveValue('', TIMEOUT)
 
-    // Saved exactly once: nothing went through while signed out.
-    await reloadPage(page)
-    await openJournal(page)
-    await expect(expenseRows(page, DESCRIPTION, amount)).toHaveCount(1, TIMEOUT)
-    await deleteExpense(page, DESCRIPTION, amount)
+      // Saved exactly once: nothing went through while signed out.
+      await reloadPage(page)
+      await openJournal(page)
+      await expect(expenseRows(page, DESCRIPTION, amount)).toHaveCount(
+        1,
+        TIMEOUT
+      )
+      await deleteExpense(page, DESCRIPTION, amount)
+      cleaned = true
+    } finally {
+      if (!cleaned) await removeLeftover(page, DESCRIPTION, amount)
+    }
   })
 
   test('an offline expense shows «Сохраняется…» and saves on reconnect', async ({
@@ -190,29 +219,42 @@ test.describe('Tabs, session and offline', () => {
     let amount = uniqueAmount()
     while (amount === first.amount) amount = uniqueAmount()
 
-    await context.setOffline(true)
-    const status = page.getByRole('status').filter({ hasText: OFFLINE_MESSAGE })
-    await expect(status).toBeVisible(TIMEOUT)
+    let cleaned = false
+    try {
+      await context.setOffline(true)
+      const status = page
+        .getByRole('status')
+        .filter({ hasText: OFFLINE_MESSAGE })
+      await expect(status).toBeVisible(TIMEOUT)
 
-    await fillExpense(page, DESCRIPTION, amount)
-    await submitButton(page).click()
-    await expect(expenseRow(page, DESCRIPTION, amount)).toBeVisible(TIMEOUT)
-    await expect(status).toContainText(SAVING_MESSAGE)
+      await fillExpense(page, DESCRIPTION, amount)
+      await submitButton(page).click()
+      await expect(expenseRow(page, DESCRIPTION, amount)).toBeVisible(TIMEOUT)
+      await expect(status).toContainText(SAVING_MESSAGE)
 
-    const saved = page.waitForResponse((response) => {
-      const body = response.request().postData() ?? ''
-      return (
-        response.request().method() === 'POST' &&
-        body.includes(DESCRIPTION) &&
-        body.includes(`"amount":${amount}`)
-      )
-    })
-    await context.setOffline(false)
-    expect((await saved).ok()).toBe(true)
-    await expect(page.getByText(SAVING_MESSAGE)).toHaveCount(0, TIMEOUT)
-    await expect(page.getByText(OFFLINE_MESSAGE)).toHaveCount(0)
+      const saved = page.waitForResponse((response) => {
+        const body = response.request().postData() ?? ''
+        return (
+          response.request().method() === 'POST' &&
+          body.includes(DESCRIPTION) &&
+          body.includes(`"amount":${amount}`)
+        )
+      })
+      await context.setOffline(false)
+      expect((await saved).ok()).toBe(true)
+      await expect(page.getByText(SAVING_MESSAGE)).toHaveCount(0, TIMEOUT)
+      await expect(page.getByText(OFFLINE_MESSAGE)).toHaveCount(0)
 
-    await deleteExpense(page, DESCRIPTION, amount)
+      await deleteExpense(page, DESCRIPTION, amount)
+      cleaned = true
+    } finally {
+      // The offline row is not in the `expenses` fixture, so a failure
+      // anywhere above would leave it in the account.
+      if (!cleaned) {
+        await context.setOffline(false)
+        await removeLeftover(page, DESCRIPTION, amount)
+      }
+    }
     await expenses.remove(first)
   })
 })

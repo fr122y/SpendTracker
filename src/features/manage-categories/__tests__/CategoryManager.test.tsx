@@ -55,15 +55,6 @@ let mockSharedCategories = [
 jest.mock('@/shared/api', () => ({}))
 
 jest.mock('@/entities/category', () => ({
-  useCategories: () => ({
-    data: mockCategories,
-    isLoading: false,
-  }),
-  useAddCategory: () => ({
-    mutate: mockAddCategoryIfUnique,
-    isPending: false,
-  }),
-  useDeleteCategory: () => ({ mutate: mockDeleteCategory, isPending: false }),
   useUpdateCategory: () => ({ mutate: mockUpdateCategory, isPending: false }),
   useCategoryExpenseCount: () => ({
     data:
@@ -117,8 +108,7 @@ jest.mock('@/entities/category', () => ({
 
 const mockDeleteRule = jest.fn()
 const mockDeleteSharedRule = jest.fn()
-let mockRulesLoading = false
-let mockRules = [
+const defaultRules = [
   {
     id: 'rule-1',
     keyword: 'ресторан',
@@ -136,6 +126,8 @@ let mockRules = [
     categoryEmoji: '🚕',
   },
 ]
+let mockRulesLoading = false
+let mockRules = defaultRules
 const mockSharedRules = [
   {
     id: 'shared-rule-1',
@@ -179,6 +171,9 @@ describe('CategoryManager', () => {
     mockExpenseCountKeepsData = false
     mockCategoriesList = mockCategories
     mockAddCategoryIfUnique.mockReturnValue(true)
+    // Reset here, so a test that fails midway cannot leak its rules.
+    mockRules = defaultRules
+    mockRulesLoading = false
     mockSharedBudgets = [
       {
         id: 'shared-1',
@@ -879,7 +874,6 @@ describe('CategoryManager', () => {
   })
 
   it('shows an empty rules hint for a category without rules', () => {
-    const allRules = mockRules
     mockRules = []
     render(<CategoryManager />)
 
@@ -887,7 +881,6 @@ describe('CategoryManager', () => {
       screen.getByRole('button', { name: 'Правила категории Другое: 0' })
     )
     expect(screen.getByText(/Правил нет/)).toBeInTheDocument()
-    mockRules = allRules
   })
 
   it('lists and deletes rules of a shared category', () => {
