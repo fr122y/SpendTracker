@@ -1,5 +1,7 @@
 'use client'
 
+import { compareOperationsNewestFirst } from '@/shared/lib'
+
 import { ExpenseCard } from './expense-card'
 
 import type { Expense } from '@/shared/types'
@@ -50,9 +52,7 @@ export function ExpenseList({
     )
   }
 
-  const sortedExpenses = [...expenses].sort(
-    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
-  )
+  const sortedExpenses = [...expenses].sort(compareOperationsNewestFirst)
 
   return (
     <div

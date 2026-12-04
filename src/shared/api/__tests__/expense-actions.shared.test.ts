@@ -4,6 +4,8 @@ jest.mock('@/shared/auth', () => ({
 
 jest.mock('drizzle-orm', () => ({
   and: jest.fn(() => ({})),
+  asc: jest.fn((column: string) => `${column} asc`),
+  desc: jest.fn((column: string) => `${column} desc`),
   eq: jest.fn(() => ({})),
   inArray: jest.fn(() => ({})),
   isNull: jest.fn(() => ({})),
@@ -33,6 +35,7 @@ jest.mock('@/shared/db', () => {
   })
   const mocks = {
     deleteWhere: jest.fn(),
+    expenseOrderBy: jest.fn(),
     insertValues: jest.fn(insertResult),
     membershipWhere: jest.fn(),
     categoryWhere: jest.fn(),
@@ -46,11 +49,18 @@ jest.mock('@/shared/db', () => {
       where: mocks.membershipWhere,
     })),
   }
+  // getExpenses: select(...).from(...).leftJoin(...).leftJoin(...)
+  // .where(...).orderBy(...) resolves to the rows expenseWhere returns.
   const expenseSelect = {
     from: jest.fn(() => ({
       leftJoin: jest.fn(() => ({
         leftJoin: jest.fn(() => ({
-          where: mocks.expenseWhere,
+          where: (...where: unknown[]) => ({
+            orderBy: (...order: unknown[]) => {
+              mocks.expenseOrderBy(...order)
+              return mocks.expenseWhere(...where)
+            },
+          }),
         })),
       })),
       where: mocks.expenseWhere,
@@ -91,6 +101,7 @@ jest.mock('@/shared/db', () => {
       sharedBudgetId: 'expense.sharedBudgetId',
       sharedBudgetCategoryId: 'expense.sharedBudgetCategoryId',
       operationType: 'expense.operationType',
+      createdAt: 'expense.createdAt',
     },
     categories: {
       userId: 'category.userId',
@@ -132,6 +143,7 @@ describe('expense-actions shared budget access', () => {
     db: { select: jest.Mock }
     __mocks: {
       deleteWhere: jest.Mock
+      expenseOrderBy: jest.Mock
       expenseWhere: jest.Mock
       insertValues: jest.Mock
       membershipWhere: jest.Mock
@@ -149,7 +161,12 @@ describe('expense-actions shared budget access', () => {
     from: jest.fn(() => ({
       leftJoin: jest.fn(() => ({
         leftJoin: jest.fn(() => ({
-          where: dbModule.__mocks.expenseWhere,
+          where: (...where: unknown[]) => ({
+            orderBy: (...order: unknown[]) => {
+              dbModule.__mocks.expenseOrderBy(...order)
+              return dbModule.__mocks.expenseWhere(...where)
+            },
+          }),
         })),
       })),
       where: dbModule.__mocks.expenseWhere,
@@ -186,6 +203,7 @@ describe('expense-actions shared budget access', () => {
         sharedBudgetCategoryId: null,
         sharedBudgetName: null,
         operationType: 'expense',
+        createdAt: new Date('2026-06-15T09:00:00.000Z'),
       },
       {
         id: 'shared-expense-1',
@@ -201,6 +219,7 @@ describe('expense-actions shared budget access', () => {
         sharedBudgetCategoryId: 'shared-category-1',
         sharedBudgetName: 'Общий бюджет',
         operationType: 'expense',
+        createdAt: new Date('2026-06-15T08:00:00.000Z'),
       },
     ])
 
@@ -219,6 +238,44 @@ describe('expense-actions shared budget access', () => {
         sharedBudgetName: 'Общий бюджет',
       }),
     ])
+  })
+
+  it('returns rows in journal order with their creation time', async () => {
+    dbModule.db.select
+      .mockImplementationOnce(makeMembershipSelect)
+      .mockImplementation(makeExpenseSelect)
+    dbModule.__mocks.membershipWhere.mockResolvedValueOnce([])
+    dbModule.__mocks.expenseWhere.mockResolvedValueOnce([
+      {
+        id: 'personal-1',
+        authorUserId: 'user-1',
+        authorName: 'Ilya',
+        description: 'Личный расход',
+        amount: 500,
+        date: '2026-06-15',
+        category: 'Еда',
+        emoji: '☕',
+        projectId: null,
+        pocketId: null,
+        sharedBudgetId: null,
+        sharedBudgetCategoryId: null,
+        sharedBudgetName: null,
+        operationType: 'expense',
+        createdAt: new Date('2026-06-15T09:30:00.000Z'),
+      },
+    ])
+
+    await expect(getExpenses()).resolves.toEqual([
+      expect.objectContaining({
+        id: 'personal-1',
+        createdAt: '2026-06-15T09:30:00.000Z',
+      }),
+    ])
+    expect(dbModule.__mocks.expenseOrderBy).toHaveBeenCalledWith(
+      'expense.date desc',
+      'expense.createdAt desc',
+      'expense.id asc'
+    )
   })
 
   it('requires membership before adding a shared expense', async () => {
@@ -458,6 +515,7 @@ describe('expense-actions shared budget access', () => {
         sharedBudgetCategoryId: null,
         sharedBudgetName: null,
         operationType: 'pocket_transfer',
+        createdAt: new Date('2026-06-15T09:00:00.000Z'),
       },
     ])
 

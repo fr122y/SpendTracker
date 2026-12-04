@@ -109,8 +109,52 @@ describe('ExpenseList', () => {
       screen.getAllByRole('button', { name: 'Удалить операцию' })
     ).toHaveLength(1)
     const amounts = screen.getAllByRole('button', { name: 'Изменить сумму' })
-    expect(amounts[0]).toHaveTextContent('300')
-    expect(amounts[0]).toBeDisabled()
-    expect(amounts[1]).toBeEnabled()
+    const [purchaseAmount] = amounts.filter((button) =>
+      button.textContent?.includes('300')
+    )
+    const [personalAmount] = amounts.filter((button) =>
+      button.textContent?.includes('50')
+    )
+    expect(purchaseAmount).toBeDisabled()
+    expect(personalAmount).toBeEnabled()
+  })
+
+  it('orders a day newest first, with a record not saved yet on top', () => {
+    const record = (id: string, date: string, createdAt?: string): Expense => ({
+      ...personal,
+      id,
+      description: id,
+      date,
+      createdAt,
+    })
+
+    render(
+      <ExpenseList
+        expenses={[
+          record('older day', '2026-01-22', '2026-01-22T20:00:00.000Z'),
+          record('morning', '2026-01-23', '2026-01-23T08:00:00.000Z'),
+          record('not saved', '2026-01-23'),
+          record('evening', '2026-01-23', '2026-01-23T19:00:00.000Z'),
+          record('same time b', '2026-01-23', '2026-01-23T12:00:00.000Z'),
+          record('same time a', '2026-01-23', '2026-01-23T12:00:00.000Z'),
+        ]}
+        onDelete={jest.fn()}
+      />
+    )
+
+    const descriptions = [
+      'not saved',
+      'evening',
+      'same time a',
+      'same time b',
+      'morning',
+      'older day',
+    ].map((text) => screen.getByText(text))
+    descriptions.slice(1).forEach((element, index) => {
+      expect(
+        descriptions[index].compareDocumentPosition(element) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+    })
   })
 })

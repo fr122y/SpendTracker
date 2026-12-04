@@ -22,6 +22,11 @@ export interface Expense {
   authorName?: string
   sharedBudgetName?: string
   operationType?: MoneyOperationType
+  /**
+   * When the server stored the record, as an ISO string. A record not saved
+   * yet has none and counts as the newest of its day.
+   */
+  createdAt?: string
 }
 
 /**

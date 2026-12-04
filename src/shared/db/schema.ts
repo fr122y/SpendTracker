@@ -17,7 +17,6 @@ import {
 } from 'drizzle-orm/pg-core'
 
 import type { KeywordMatchType, LayoutConfig } from '@/shared/types'
-import type { AdapterAccountType } from 'next-auth/adapters'
 
 /** Money in rubles with kopecks; Drizzle maps it to a JS number. */
 const money = (name: string) =>
@@ -67,50 +66,6 @@ export const rateLimitCounters = pgTable(
     }).notNull(),
   },
   (table) => [index('rate_limit_counter_window_idx').on(table.windowStart)]
-)
-
-export const accounts = pgTable(
-  'account',
-  {
-    userId: text('userId')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
-    type: text('type').$type<AdapterAccountType>().notNull(),
-    provider: text('provider').notNull(),
-    providerAccountId: text('providerAccountId').notNull(),
-    refresh_token: text('refresh_token'),
-    access_token: text('access_token'),
-    expires_at: integer('expires_at'),
-    token_type: text('token_type'),
-    scope: text('scope'),
-    id_token: text('id_token'),
-    session_state: text('session_state'),
-  },
-  (account) => [
-    primaryKey({ columns: [account.provider, account.providerAccountId] }),
-  ]
-)
-
-export const sessions = pgTable('session', {
-  sessionToken: text('sessionToken').primaryKey(),
-  userId: text('userId')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  expires: timestamp('expires', { mode: 'date' }).notNull(),
-})
-
-export const verificationTokens = pgTable(
-  'verificationToken',
-  {
-    identifier: text('identifier').notNull(),
-    token: text('token').notNull(),
-    expires: timestamp('expires', { mode: 'date' }).notNull(),
-  },
-  (verificationToken) => [
-    primaryKey({
-      columns: [verificationToken.identifier, verificationToken.token],
-    }),
-  ]
 )
 
 export const passwordResetTokens = pgTable(
@@ -464,7 +419,9 @@ export const expenses = pgTable(
     date: text('date').notNull(),
     category: text('category').notNull(),
     emoji: text('emoji').notNull(),
-    projectId: text('projectId'),
+    projectId: text('projectId').references(() => projects.id, {
+      onDelete: 'restrict',
+    }),
     pocketId: text('pocketId').references(() => pockets.id, {
       onDelete: 'restrict',
     }),
@@ -481,6 +438,13 @@ export const expenses = pgTable(
       .default(sql`now()`),
   },
   (table) => [
+    index('expense_user_date_idx').on(table.userId, table.date),
+    index('expense_shared_budget_idx').on(table.sharedBudgetId),
+    index('expense_project_idx').on(table.projectId),
+    check(
+      'expense_operation_type_check',
+      sql`${table.operationType} in ('expense', 'project_withdrawal', 'project_return', 'pocket_transfer')`
+    ),
     check(
       'expense_pocket_scope_check',
       sql`${table.pocketId} is null or (${table.projectId} is null and ${table.sharedBudgetId} is null and ${table.operationType} in ('expense', 'pocket_transfer'))`
@@ -563,6 +527,7 @@ export const projects = pgTable(
     createdAt: text('createdAt').notNull(),
   },
   (table) => [
+    index('project_user_idx').on(table.userId),
     check(
       'project_budget_check',
       sql`${table.budget} > 0 and ${table.budget} <= 100000000`
@@ -588,6 +553,7 @@ export const allocationBuckets = pgTable(
     amountKopecks: bigint('amountKopecks', { mode: 'number' }),
   },
   (table) => [
+    index('allocation_bucket_user_idx').on(table.userId),
     check(
       'allocation_bucket_basis_check',
       sql`${table.basis} in ('percentage', 'amount')`
