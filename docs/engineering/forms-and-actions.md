@@ -36,7 +36,14 @@ delete deferred across sign-out reaches only its owner.
   as a union, so the client can explain it: `name_conflict` from
   `createPocket`, `renamePocket`, `restorePocket`; `project_cash_negative`
   from `deleteExpense` (`expense-actions.ts`, produced by
-  `deleteExpenseForUser` in `expense-delete.ts`); invite acceptance states.
+  `deleteExpenseForUser` in `expense-delete.ts`); `project_not_found` from
+  `addExpense` for a project deleted elsewhere (`ProjectNotFoundError` from
+  `project-helpers.ts`, caught around the insert); invite acceptance states.
+- Production replaces the message of an error thrown by a Server Action, so
+  the client cannot tell causes apart by `error.message`. A cause the user
+  must see comes back as a status; the mutation hook turns it into a typed
+  client error (`PocketNameConflictError`, `ProjectCashNegativeError`,
+  `ProjectNotFoundError` in `src/entities/expense/model/queries.ts`).
 - A missing session and invalid input throw. Forms never send invalid input,
   so a throw there means a bug or a forged call.
 

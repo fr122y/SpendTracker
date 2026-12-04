@@ -434,8 +434,7 @@ describe('expense-actions shared budget access', () => {
         operationType: 'expense',
       })
     )
-    expect(result.category).toBe('Продукты')
-    expect(result.emoji).toBe('🛒')
+    expect(result).toMatchObject({ category: 'Продукты', emoji: '🛒' })
   })
 
   it('round-trips the pocket link and transfer type from getExpenses', async () => {

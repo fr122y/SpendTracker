@@ -116,10 +116,20 @@ export function ProjectExpenseForm({ projectId }: ProjectExpenseFormProps) {
 
   // The form clears at once for the next entry, but keeps what was submitted
   // until the save succeeds: an expired session brings it back after sign-in.
-  const submitOperation = (expense: Expense) => {
+  // A rule for a manually chosen category is learned only from a saved
+  // operation.
+  const submitOperation = (
+    expense: Expense,
+    saveRule?: () => Promise<void>
+  ) => {
     const release = holdSubmittedDraft(draftKey)
     void Promise.resolve(addExpense(expense)).then((saved) => {
-      if (saved !== false) release()
+      if (saved === false) return
+      release()
+      // The rule mutation shows its own rollback toast.
+      void Promise.resolve()
+        .then(saveRule)
+        .catch(() => undefined)
     })
     resetForm()
   }
@@ -215,24 +225,21 @@ export function ProjectExpenseForm({ projectId }: ProjectExpenseFormProps) {
       return
     }
 
-    if (shouldUseManualCategory) {
-      try {
-        await saveMappingAndGetResult(normalizedDescription, category.id)
-      } catch {
-        // Rollback toast is handled inside keyword mapping mutation.
-      }
-    }
-
-    submitOperation({
-      id: crypto.randomUUID(),
-      description: normalizedDescription,
-      amount: parsedAmount,
-      date: formatDate(selectedDate),
-      category: category.name,
-      emoji: category.emoji,
-      projectId,
-      operationType,
-    })
+    submitOperation(
+      {
+        id: crypto.randomUUID(),
+        description: normalizedDescription,
+        amount: parsedAmount,
+        date: formatDate(selectedDate),
+        category: category.name,
+        emoji: category.emoji,
+        projectId,
+        operationType,
+      },
+      shouldUseManualCategory
+        ? () => saveMappingAndGetResult(normalizedDescription, category.id)
+        : undefined
+    )
     setIsSubmitting(false)
   }
 

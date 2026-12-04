@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import {
   PERSISTED_DRAFTS_KEY,
@@ -168,6 +168,55 @@ describe('ProjectExpenseForm', () => {
         })
       )
     })
+  })
+
+  /** Sends «поездка» with «Транспорт» chosen by hand. */
+  function submitManualCategoryOperation() {
+    fireEvent.change(screen.getByPlaceholderText(/описание/i), {
+      target: { value: 'поездка' },
+    })
+    fireEvent.blur(screen.getByPlaceholderText(/описание/i))
+    fireEvent.change(screen.getByLabelText(/категория/i), {
+      target: { value: '2' },
+    })
+    fireEvent.change(screen.getByPlaceholderText(/сумма/i), {
+      target: { value: '700' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /добавить/i }))
+  }
+
+  it('saves the rule for a manual category only after the operation is saved', async () => {
+    let finishSave: (saved: boolean) => void = () => undefined
+    mockAddExpense.mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        finishSave = resolve
+      })
+    )
+    mockSaveMapping.mockResolvedValueOnce(undefined)
+    render(<ProjectExpenseForm projectId={projectId} />)
+
+    submitManualCategoryOperation()
+
+    await waitFor(() => expect(mockAddExpense).toHaveBeenCalledTimes(1))
+    expect(mockSaveMapping).not.toHaveBeenCalled()
+
+    finishSave(true)
+
+    await waitFor(() =>
+      expect(mockSaveMapping).toHaveBeenCalledWith('поездка', '2')
+    )
+  })
+
+  it('saves no rule for a manual category when the operation is rejected', async () => {
+    mockAddExpense.mockResolvedValueOnce(false)
+    render(<ProjectExpenseForm projectId={projectId} />)
+
+    submitManualCategoryOperation()
+
+    await waitFor(() => expect(mockAddExpense).toHaveBeenCalledTimes(1))
+    // Let the rejected save settle before checking that no rule followed.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(mockSaveMapping).not.toHaveBeenCalled()
   })
 
   it('disables submit button when form is empty', () => {
