@@ -8,7 +8,7 @@ declare module 'next-auth' {
   }
 }
 
-declare module '@auth/core/jwt' {
+declare module 'next-auth/jwt' {
   interface JWT {
     id?: string
     /** Session id, revoked on sign-out. */

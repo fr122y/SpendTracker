@@ -17,7 +17,7 @@ import {
 } from 'drizzle-orm/pg-core'
 
 import type { KeywordMatchType, LayoutConfig } from '@/shared/types'
-import type { AdapterAccountType } from '@auth/core/adapters'
+import type { AdapterAccountType } from 'next-auth/adapters'
 
 /** Money in rubles with kopecks; Drizzle maps it to a JS number. */
 const money = (name: string) =>

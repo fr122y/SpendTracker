@@ -11,7 +11,8 @@ import authConfig, {
   SESSION_MAX_LIFETIME_MS,
 } from '../config'
 
-import type { JWT } from '@auth/core/jwt'
+import type { NextAuthConfig } from 'next-auth'
+import type { JWT } from 'next-auth/jwt'
 
 const NOW = 1_800_000_000_000
 const DAY = 24 * 60 * 60 * 1000
@@ -68,6 +69,20 @@ describe('edge jwt callback', () => {
     expect(
       edgeJwt({ id: 'user-1', sid: 'sid-1', sv: 1, sat: NOW - 91 * DAY })
     ).toBeNull()
+  })
+
+  it('types the session claims on the token next-auth passes in', () => {
+    // Typecheck fails here when the JWT augmentation in `types.ts` does not
+    // reach the JWT type next-auth uses: the claims are then `unknown`.
+    type CallbackToken = Parameters<
+      NonNullable<NonNullable<NextAuthConfig['callbacks']>['jwt']>
+    >[0]['token']
+    const token: CallbackToken = { sid: 'sid-1', sv: 2, sat: NOW }
+    const sessionId: string | undefined = token.sid
+    const version: number | undefined = token.sv
+    const createdAt: number | undefined = token.sat
+
+    expect([sessionId, version, createdAt]).toEqual(['sid-1', 2, NOW])
   })
 })
 

@@ -10,7 +10,7 @@ import {
   readSessionVersion,
 } from './session-store'
 
-import type { JWT } from '@auth/core/jwt'
+import type { JWT } from 'next-auth/jwt'
 
 /**
  * A token is re-checked against the database at most this often on routine
