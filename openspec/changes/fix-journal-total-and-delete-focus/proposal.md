@@ -29,6 +29,6 @@ None.
 ## Impact
 
 - `src/widgets/expense-log/ui/expense-log.tsx` — итог дня из видимых строк.
-- Новый хук `src/shared/lib/hooks/use-row-removal-focus.ts`; `src/entities/expense/ui/expense-card.tsx` и `expense-list.tsx`; контейнеры списков в `src/widgets/expense-log`, `src/widgets/projects/ui/projects-section.tsx`, `src/widgets/pockets/ui/pockets-section.tsx`; их тесты.
+- Новый хук `src/shared/lib/hooks/use-row-removal-focus.ts`; `src/entities/expense/ui/expense-card.tsx` и `expense-list.tsx`; контейнеры списков в `src/widgets/expense-log/ui/expense-log.tsx` и `src/widgets/pockets/ui/pockets-section.tsx`; их тесты. Список проекта обходится контейнером `ExpenseList`, `projects-section.tsx` не меняется.
 - Схема базы, Server Actions и зависимости не меняются, миграции нет.
-- Риск: строка получает обёртку с `tabIndex={-1}`; вёрстка строки и e2e-локаторы по тексту и ролям не меняются.
+- Риск: строка получает обёртку с `tabIndex={-1}`; вёрстка строки и e2e-локаторы по тексту и ролям не меняются. Прокручиваемая область журнала теряет неявную остановку Tab Chrome для блока без фокусируемых элементов (подробнее в design).

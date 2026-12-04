@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -723,7 +724,12 @@ describe('PocketsSection', () => {
         within(region).getByTestId('pocket-used-pocket-1')
       ).toHaveTextContent('1 500 ₽')
 
-      fireEvent.click(screen.getByRole('button', { name: 'Удалить операцию' }))
+      // A keyboard user opens the confirmation from the focused row button.
+      const deleteButton = screen.getByRole('button', {
+        name: 'Удалить операцию',
+      })
+      act(() => deleteButton.focus())
+      fireEvent.click(deleteButton)
       fireEvent.click(
         within(screen.getByRole('alertdialog')).getByRole('button', {
           name: 'Удалить',
@@ -738,6 +744,14 @@ describe('PocketsSection', () => {
       expect(
         within(region).getByTestId('pocket-remaining-pocket-1')
       ).toHaveTextContent(id === 'purchase-1' ? '700 ₽' : '-200 ₽')
+      // The deleted row was the only one: focus stays in its history.
+      await waitFor(() =>
+        expect(
+          screen.getByLabelText(
+            history === 'Покупки' ? 'История покупок' : 'История переводов'
+          )
+        ).toHaveFocus()
+      )
     }
   )
 

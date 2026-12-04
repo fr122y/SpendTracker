@@ -206,10 +206,13 @@ export function ExpenseLog() {
         ))}
       </div>
 
-      {/* Expense List: on phones the page scrolls instead of the list */}
+      {/* Expense List: on phones the page scrolls instead of the list. It
+          takes focus when the last row of the day is deleted. */}
       <div
         data-testid="expense-log-list"
-        className="wide:max-h-[500px] wide:overflow-y-auto lg:max-h-[600px]"
+        data-focus-row-list=""
+        tabIndex={-1}
+        className="rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 wide:max-h-[500px] wide:overflow-y-auto lg:max-h-[600px]"
       >
         {filteredOperations.length > 0 ? (
           <ExpenseList
