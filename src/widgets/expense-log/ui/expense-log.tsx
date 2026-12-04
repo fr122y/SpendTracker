@@ -12,11 +12,7 @@ import { usePockets } from '@/entities/pocket'
 import { useSessionStore } from '@/entities/session'
 import { ExpenseForm } from '@/features/add-expense'
 import { ExpenseEditDialog } from '@/features/edit-expense'
-import {
-  getDailyExpenseTotal,
-  getDailyOperations,
-  formatMoney,
-} from '@/shared/lib'
+import { getDailyOperations, formatMoney } from '@/shared/lib'
 import { Button, EmptyState, LoadError } from '@/shared/ui'
 
 import { ExpenseLogSkeleton } from './expense-log-skeleton'
@@ -117,9 +113,16 @@ export function ExpenseLog() {
     return true
   })
 
-  // The total follows the budget scope; the operation-type chips only narrow
-  // the list, because the total counts expenses whatever their kind.
-  const dailyTotal = getDailyExpenseTotal(expenses, selectedDate, scopeFilter)
+  // The total matches what the journal shows: the expenses among the rows both
+  // filters keep. Project withdrawals and returns and pocket transfers are
+  // movements, so with «Движение» selected the total is zero.
+  const dailyTotal = filteredOperations.reduce(
+    (sum, expense) =>
+      (expense.operationType ?? 'expense') === 'expense'
+        ? sum + expense.amount
+        : sum,
+    0
+  )
   const isHiddenByFilter =
     dailyOperations.length > 0 && filteredOperations.length === 0
   const resetFilters = () => {
