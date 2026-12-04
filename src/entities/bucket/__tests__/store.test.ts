@@ -9,7 +9,7 @@ import type { AllocationBucket } from '@/shared/types'
 let buckets: AllocationBucket[] = []
 
 jest.mock('@/shared/api', () => ({
-  queryKeys: { buckets: { all: ['buckets'] } },
+  ...jest.requireActual('@/shared/api/query-keys'),
   getBuckets: jest.fn(async () => buckets),
   updateBuckets: jest.fn(async (nextBuckets: AllocationBucket[]) => {
     buckets = nextBuckets

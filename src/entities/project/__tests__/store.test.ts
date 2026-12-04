@@ -9,10 +9,7 @@ import type { Project } from '@/shared/types'
 let projects: Project[] = []
 
 jest.mock('@/shared/api', () => ({
-  queryKeys: {
-    expenses: { all: ['expenses'] },
-    projects: { all: ['projects'] },
-  },
+  ...jest.requireActual('@/shared/api/query-keys'),
   getProjects: jest.fn(async () => projects),
   addProject: jest.fn(
     async (project: Omit<Project, 'id' | 'color' | 'createdAt'>) => {

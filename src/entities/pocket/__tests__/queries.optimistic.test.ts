@@ -4,6 +4,7 @@ import { createElement, type ReactNode } from 'react'
 
 import {
   archivePocket as archivePocketAction,
+  queryKeys,
   renamePocket as renamePocketAction,
 } from '@/shared/api'
 import { showMutationRollbackToast } from '@/shared/lib'
@@ -28,18 +29,7 @@ jest.mock('@/shared/lib', () => ({
 }))
 
 jest.mock('@/shared/api', () => ({
-  queryKeys: {
-    pockets: { all: ['pockets'] },
-    pocketBudgets: {
-      all: ['pocket-budgets'],
-      byPocket: (pocketId: string) => ['pocket-budgets', pocketId],
-      byMonth: (pocketId: string, period: string) => [
-        'pocket-budgets',
-        pocketId,
-        period,
-      ],
-    },
-  },
+  ...jest.requireActual('@/shared/api/query-keys'),
   getPockets: jest.fn(),
   getPocketMonthBudgets: jest.fn(),
   initializePocketMonthBudget: jest.fn(),
@@ -280,6 +270,13 @@ describe('pocket optimistic mutations', () => {
       },
     })
     queryClient.setQueryData(['pockets'], initialPockets)
+    // The month budget of the archived pocket is cached under the real
+    // byMonth key; invalidating byPocket must reach it through the prefix.
+    const monthBudgetKey = queryKeys.pocketBudgets.byMonth(
+      'pocket-1',
+      '2026-05'
+    )
+    queryClient.setQueryData(monthBudgetKey, null)
 
     const { result } = renderHook(() => useArchivePocket(), {
       wrapper: createWrapper(queryClient),
@@ -292,5 +289,10 @@ describe('pocket optimistic mutations', () => {
     await waitFor(() => expect(result.current.isError).toBe(true))
     expect(queryClient.getQueryData(['pockets'])).toEqual(initialPockets)
     expect(showMutationRollbackToast).toHaveBeenCalledTimes(1)
+    await waitFor(() =>
+      expect(queryClient.getQueryState(monthBudgetKey)?.isInvalidated).toBe(
+        true
+      )
+    )
   })
 })

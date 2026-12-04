@@ -498,42 +498,27 @@ describe('DailySpendingChart', () => {
   })
 
   describe('user interactions', () => {
-    it('calls setSelectedDate when clicking a bar', () => {
-      mockExpenses.push({
-        id: '1',
-        description: 'Test expense',
-        amount: 1000,
-        date: '2026-01-15',
-        category: 'Продукты',
-        emoji: '🛒',
-      })
+    it.each(['personalAmount', 'sharedAmount', 'projectAmount'])(
+      'selects the clicked day when clicking a %s bar',
+      (dataKey) => {
+        mockExpenses.push({
+          id: '1',
+          description: 'Test expense',
+          amount: 1000,
+          date: '2026-01-15',
+          category: 'Продукты',
+          emoji: '🛒',
+        })
 
-      render(<DailySpendingChart />)
+        render(<DailySpendingChart />)
 
-      const bar = screen.getByTestId('bar-personalAmount')
-      fireEvent.click(bar)
+        // The mocked Bar reports a click on the bar of January 15.
+        fireEvent.click(screen.getByTestId(`bar-${dataKey}`))
 
-      expect(mockSetSelectedDate).toHaveBeenCalled()
-    })
-
-    it('updates selected date to clicked day', () => {
-      mockExpenses.push({
-        id: '1',
-        description: 'Test expense',
-        amount: 1000,
-        date: '2026-01-15',
-        category: 'Продукты',
-        emoji: '🛒',
-      })
-
-      render(<DailySpendingChart />)
-
-      const bar = screen.getByTestId('bar-projectAmount')
-      fireEvent.click(bar)
-
-      // Check that setSelectedDate was called with a Date object
-      expect(mockSetSelectedDate).toHaveBeenCalledWith(expect.any(Date))
-    })
+        expect(mockSetSelectedDate).toHaveBeenCalledTimes(1)
+        expect(mockSetSelectedDate).toHaveBeenCalledWith(new Date(2026, 0, 15))
+      }
+    )
   })
 
   describe('month names', () => {

@@ -22,7 +22,7 @@ jest.mock('@/shared/lib', () => ({
 }))
 
 jest.mock('@/shared/api', () => ({
-  queryKeys: { expenses: { all: ['expenses'] } },
+  ...jest.requireActual('@/shared/api/query-keys'),
   getExpenses: jest.fn(),
   addExpense: jest.fn(async () => {
     if (shouldRejectAdd) {

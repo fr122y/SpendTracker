@@ -537,8 +537,10 @@ describe('ExpenseLog', () => {
     it('calculates total for multiple expenses', () => {
       render(<ExpenseLog />)
 
-      // 250 + 450 + 100 = 800
-      expect(screen.getByText(/800 ₽/)).toBeInTheDocument()
+      // 250 + 450 + 100 + 5 000 = 5 800; the 300 of the day before is left out.
+      expect(screen.getByTestId('expense-log-total')).toHaveTextContent(
+        /^5\s800 ₽$/
+      )
     })
 
     it('shows zero when no expenses for the day', () => {
@@ -924,7 +926,8 @@ describe('ExpenseLog', () => {
     it('applies correct styling to total amount', () => {
       render(<ExpenseLog />)
 
-      const total = screen.getByText(/800 ₽/)
+      const total = screen.getByTestId('expense-log-total')
+      expect(total).toHaveTextContent(/^5\s800 ₽$/)
       expect(total).toHaveClass(
         'text-base',
         'font-semibold',

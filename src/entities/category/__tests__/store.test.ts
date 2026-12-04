@@ -17,14 +17,7 @@ const mockCountCategoryExpenses = jest.fn<Promise<number>, [string]>(
 )
 
 jest.mock('@/shared/api', () => ({
-  queryKeys: {
-    categories: {
-      all: ['categories'],
-      expenseCount: (id: string) => ['categories', 'expense-count', id],
-    },
-    expenses: { all: ['expenses'] },
-    keywordMappings: { all: ['keyword-mappings'] },
-  },
+  ...jest.requireActual('@/shared/api/query-keys'),
   getCategories: () => mockGetCategories(),
   countCategoryExpenses: (id: string) => mockCountCategoryExpenses(id),
   addCategory: jest.fn(async (category: Omit<Category, 'id'>) => {
