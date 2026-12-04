@@ -19,7 +19,7 @@
     "format:check": "prettier --check .",
     "test": "jest",
     "test:watch": "jest --watch",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test --project=chromium",
     "typecheck": "tsc --noEmit",
     "ci:wait": "node scripts/ci/wait-for-check.mjs",
     "spec:check": "openspec validate --all --strict --no-interactive",

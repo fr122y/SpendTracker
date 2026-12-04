@@ -146,12 +146,19 @@ reuse and stay archived in the test accounts.
 ## Running Tests
 
 ```bash
-# Install browsers first
-npx playwright install
+# Install Chromium first
+npx playwright install chromium
 
 # Run tests
 npm run test:e2e
 ```
+
+`npm run test:e2e` runs the `chromium` project with one worker, like CI. All
+tests share one account: parallel tests would change each other's totals, and
+`session-revocation.spec.ts` changes the password and ends the other sessions.
+The other projects (other browsers and fixed viewports) stay in the config for
+a one-off run of a single spec, for example
+`npx playwright test e2e/<name>.spec.ts --project=mobile_small`.
 
 ## Prerequisites
 
