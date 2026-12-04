@@ -35,7 +35,7 @@ function logRateLimitFailure(error: unknown): void {
   console.error('[auth] sign-in rate limit failed', error)
 }
 
-export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
+export const { handlers, auth, signOut, unstable_update } = NextAuth({
   ...authConfig,
   providers: [
     Credentials({
@@ -106,15 +106,10 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
     strategy: 'jwt',
   },
   callbacks: {
-    async jwt({ token, user, trigger, session }) {
+    async jwt({ token, user }) {
       // Sign-in: a new session id and the user's current session version.
       if (user?.id) {
         return issueSessionClaims(token, user.id)
-      }
-
-      // Account page name change refreshes the JWT through `unstable_update`.
-      if (trigger === 'update' && typeof session?.user?.name === 'string') {
-        token.name = session.user.name
       }
 
       // Node runtime only: the edge middleware uses `config.ts` without this
@@ -143,8 +138,6 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
     },
   },
 })
-
-export const { GET, POST } = handlers
 
 /**
  * `auth()` that checks the session against the database now, without the

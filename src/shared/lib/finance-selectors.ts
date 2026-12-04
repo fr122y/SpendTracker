@@ -14,13 +14,6 @@ export interface CategoryStat {
 
 export type ExpenseScope = 'all' | 'personal' | 'shared'
 
-export interface WeeklyStat {
-  spent: number
-  limit: number
-  start: string
-  end: string
-}
-
 export interface WeeklyLimitSetting {
   effectiveWeekStart: string
   amount: number
@@ -320,55 +313,6 @@ export function getCategoryStats(
   )
 
   return stats.sort((a, b) => b.value - a.value)
-}
-
-/**
- * Returns weekly statistics with spent amount and week boundaries
- */
-export function getWeeklyStats(
-  expenses: Expense[],
-  date: Date,
-  weeklyLimit: number
-): WeeklyStat {
-  const { start, end } = getWeekBoundaries(date)
-
-  const weekExpenses = expenses.filter(
-    (expense) =>
-      isExpense(expense) && expense.date >= start && expense.date <= end
-  )
-
-  const spent = weekExpenses.reduce((sum, expense) => sum + expense.amount, 0)
-
-  return {
-    spent,
-    limit: weeklyLimit,
-    start,
-    end,
-  }
-}
-
-/**
- * Returns weekly statistics for personal expenses only
- */
-export function getWeeklyPersonalStats(
-  expenses: Expense[],
-  date: Date,
-  weeklyLimit: number
-): WeeklyStat {
-  const { start, end } = getWeekBoundaries(date)
-
-  const weekExpenses = getPersonalExpenses(expenses).filter(
-    (expense) => expense.date >= start && expense.date <= end
-  )
-
-  const spent = weekExpenses.reduce((sum, expense) => sum + expense.amount, 0)
-
-  return {
-    spent,
-    limit: weeklyLimit,
-    start,
-    end,
-  }
 }
 
 export function getWeeklyBudgetCoverage(

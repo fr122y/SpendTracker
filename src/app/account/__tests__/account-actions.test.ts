@@ -4,7 +4,6 @@ const mockSignOut = jest.fn()
 const mockRevokeCurrentSession = jest.fn()
 const mockAuth = jest.fn()
 const mockAuthFresh = jest.fn()
-const mockUnstableUpdate = jest.fn()
 const mockKeepCurrentSession = jest.fn()
 const NEXT_VERSION = { sql: 'sessionVersion + 1' }
 const mockRevalidatePath = jest.fn()
@@ -22,7 +21,6 @@ jest.mock('@/shared/auth', () => ({
   revokeCurrentSession: (...args: unknown[]) =>
     mockRevokeCurrentSession(...args),
   signOut: (...args: unknown[]) => mockSignOut(...args),
-  unstable_update: (...args: unknown[]) => mockUnstableUpdate(...args),
 }))
 
 jest.mock('next/cache', () => ({
@@ -125,15 +123,12 @@ describe('updateAccountName', () => {
     mockAuthFresh.mockResolvedValue(null)
   })
 
-  it('saves a trimmed name and refreshes the session', async () => {
+  it('saves a trimmed name and refreshes the account page', async () => {
     await expect(updateAccountName({ name: '  Илья  ' })).resolves.toEqual({
       success: true,
     })
 
     expect(mockSet).toHaveBeenCalledWith({ name: 'Илья' })
-    expect(mockUnstableUpdate).toHaveBeenCalledWith({
-      user: { name: 'Илья' },
-    })
     expect(mockRevalidatePath).toHaveBeenCalledWith('/account')
   })
 
