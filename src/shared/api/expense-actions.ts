@@ -1,6 +1,6 @@
 'use server'
 
-import { and, eq, inArray, isNull, or } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull, or } from 'drizzle-orm'
 
 import { auth } from '@/shared/auth'
 import {
@@ -136,11 +136,15 @@ export async function getExpenses(): Promise<Expense[]> {
       sharedBudgetCategoryId: expenses.sharedBudgetCategoryId,
       sharedBudgetName: sharedBudgets.name,
       operationType: expenses.operationType,
+      createdAt: expenses.createdAt,
     })
     .from(expenses)
     .leftJoin(users, eq(expenses.userId, users.id))
     .leftJoin(sharedBudgets, eq(expenses.sharedBudgetId, sharedBudgets.id))
     .where(expenseScope)
+    // The journal order (compareOperationsNewestFirst): without ORDER BY,
+    // rows of one day come in physical order, which changes after an UPDATE.
+    .orderBy(desc(expenses.date), desc(expenses.createdAt), asc(expenses.id))
 
   return rows.map((row) => ({
     ...row,
@@ -151,6 +155,7 @@ export async function getExpenses(): Promise<Expense[]> {
     authorName: row.authorName ?? undefined,
     sharedBudgetName: row.sharedBudgetName ?? undefined,
     operationType: row.operationType as Expense['operationType'],
+    createdAt: row.createdAt.toISOString(),
   }))
 }
 

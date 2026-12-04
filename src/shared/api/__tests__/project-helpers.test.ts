@@ -80,6 +80,47 @@ describe('project cash helpers', () => {
     ).rejects.toThrow(PROJECT_RETURN_EXCEEDS_CASH_ERROR)
   })
 
+  it('accepts a return of exactly the cash on hand when ruble floats drift', async () => {
+    // 0.3 - 0.1 is 0.19999999999999998 in floats, so a 0.2 return would
+    // look larger than the cash on hand.
+    const { transaction } = createTransaction({ id: 'project-1' }, [
+      { id: 'w1', amount: 0.3, operationType: 'project_withdrawal' },
+      { id: 'r1', amount: 0.1, operationType: 'project_return' },
+    ])
+
+    await expect(
+      assertProjectCashCovers(transaction, {
+        userId: 'user-1',
+        projectId: 'project-1',
+        delta: -0.2,
+      })
+    ).resolves.toBeUndefined()
+  })
+
+  it('still rejects a return one kopeck above the cash on hand', async () => {
+    const { transaction } = createTransaction({ id: 'project-1' }, [
+      { id: 'w1', amount: 0.3, operationType: 'project_withdrawal' },
+      { id: 'r1', amount: 0.1, operationType: 'project_return' },
+    ])
+
+    await expect(
+      assertProjectCashCovers(transaction, {
+        userId: 'user-1',
+        projectId: 'project-1',
+        delta: -0.21,
+      })
+    ).rejects.toThrow(PROJECT_RETURN_EXCEEDS_CASH_ERROR)
+  })
+
+  it('reports the cash on hand without float drift', () => {
+    expect(
+      getProjectCashBalance([
+        { id: 'w1', amount: 0.7, operationType: 'project_withdrawal' },
+        { id: 'w2', amount: 0.1, operationType: 'project_withdrawal' },
+      ])
+    ).toBe(0.8)
+  })
+
   it('rejects a project that does not belong to the user', async () => {
     const { transaction } = createTransaction(undefined, operations)
 

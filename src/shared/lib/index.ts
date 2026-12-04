@@ -12,6 +12,7 @@ export {
   getProjectOperations,
   getProjectSpent,
   getProjectCashOnHand,
+  compareOperationsNewestFirst,
   getWeeklyBudgetCoverage,
   getSharedWeeklyBudgetCoverage,
   getPocketMonthSummary,

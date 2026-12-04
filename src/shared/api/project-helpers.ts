@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 
 import { db, expenses, projects } from '@/shared/db'
+import { rublesToKopecks } from '@/shared/lib/allocation'
 
 import type { MoneyOperationType } from '@/shared/types'
 
@@ -36,7 +37,12 @@ export function isProjectCashOperation(
   )
 }
 
-export function getProjectCashBalance(
+/** A signed ruble amount as integer kopecks, so sums of amounts are exact. */
+function toSignedKopecks(rubles: number): number {
+  return Math.sign(rubles) * rublesToKopecks(Math.abs(rubles))
+}
+
+function getProjectCashBalanceKopecks(
   operations: ProjectCashOperation[],
   excludeExpenseId?: string
 ): number {
@@ -44,9 +50,24 @@ export function getProjectCashBalance(
     (sum, operation) =>
       operation.id === excludeExpenseId
         ? sum
-        : sum + getProjectCashEffect(operation.operationType, operation.amount),
+        : sum +
+          toSignedKopecks(
+            getProjectCashEffect(operation.operationType, operation.amount)
+          ),
     0
   )
+}
+
+/**
+ * Cash on hand in rubles. It is summed in integer kopecks: adding ruble
+ * floats drifts (0.7 + 0.1 is 0.7999…), and the drift would reject a return
+ * of exactly the whole cash on hand.
+ */
+export function getProjectCashBalance(
+  operations: ProjectCashOperation[],
+  excludeExpenseId?: string
+): number {
+  return getProjectCashBalanceKopecks(operations, excludeExpenseId) / 100
 }
 
 async function lockOwnedProject(
@@ -106,7 +127,11 @@ export async function assertProjectCashCovers(
     .from(expenses)
     .where(and(eq(expenses.projectId, projectId), eq(expenses.userId, userId)))
 
-  if (getProjectCashBalance(operations, excludeExpenseId) + delta < 0) {
+  if (
+    getProjectCashBalanceKopecks(operations, excludeExpenseId) +
+      toSignedKopecks(delta) <
+    0
+  ) {
     throw new Error(PROJECT_RETURN_EXCEEDS_CASH_ERROR)
   }
 }

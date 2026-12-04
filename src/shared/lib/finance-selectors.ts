@@ -1,4 +1,5 @@
-import { isValidMoneyAmount } from './money-amount'
+import { rublesToKopecks } from './allocation'
+import { isValidMoneyAmount, roundToKopecks } from './money-amount'
 
 import type { Expense } from '@/shared/types'
 
@@ -147,11 +148,15 @@ export function getProjectCashOnHand(
 ): number {
   const projectOperations = getProjectOperations(expenses, projectId)
 
-  return projectOperations.reduce((sum, expense) => {
-    if (isProjectWithdrawal(expense)) return sum + expense.amount
-    if (isProjectReturn(expense)) return sum - expense.amount
+  // Summed in integer kopecks, like the server check: ruble floats drift
+  // (0.7 + 0.1 is 0.7999…), and the form would block returning it all.
+  const kopecks = projectOperations.reduce((sum, expense) => {
+    if (isProjectWithdrawal(expense))
+      return sum + rublesToKopecks(expense.amount)
+    if (isProjectReturn(expense)) return sum - rublesToKopecks(expense.amount)
     return sum
   }, 0)
+  return kopecks / 100
 }
 
 /**
@@ -315,6 +320,54 @@ export function getCategoryStats(
   return stats.sort((a, b) => b.value - a.value)
 }
 
+/** Where a top-up movement stands in time, to find a source's first one. */
+interface MovementPosition {
+  date: string
+  createdAt?: string
+  index: number
+}
+
+/**
+ * Orders two creation times oldest first. A record without one is not saved
+ * yet and counts as the newest.
+ */
+function compareCreatedAt(a?: string, b?: string): number {
+  if (a === b) return 0
+  if (a === undefined) return 1
+  if (b === undefined) return -1
+  return a < b ? -1 : 1
+}
+
+/**
+ * Orders movements by date, then by creation time, then by list position, so
+ * the first movement of a source does not depend on the order of the list.
+ */
+function compareMovementPosition(
+  a: MovementPosition,
+  b: MovementPosition
+): number {
+  if (a.date !== b.date) return a.date < b.date ? -1 : 1
+  return compareCreatedAt(a.createdAt, b.createdAt) || a.index - b.index
+}
+
+/**
+ * Journal order: newest date first; within a day the newest record first, a
+ * record not saved yet on top; equal times by id. `getExpenses` returns rows
+ * in the same order.
+ */
+export function compareOperationsNewestFirst(a: Expense, b: Expense): number {
+  if (a.date !== b.date) return a.date < b.date ? 1 : -1
+  const createdOrder = compareCreatedAt(b.createdAt, a.createdAt)
+  if (createdOrder !== 0) return createdOrder
+  if (a.id === b.id) return 0
+  return a.id < b.id ? -1 : 1
+}
+
+/** Sums ruble amounts and rounds the sum to kopecks. */
+function sumAmounts(amounts: number[]): number {
+  return roundToKopecks(amounts.reduce((sum, amount) => sum + amount, 0))
+}
+
 export function getWeeklyBudgetCoverage(
   expenses: Expense[],
   date: Date,
@@ -325,9 +378,8 @@ export function getWeeklyBudgetCoverage(
   const weekPersonalExpenses = getPersonalExpenses(expenses).filter(
     (expense) => expense.date >= start && expense.date <= end
   )
-  const personalSpent = weekPersonalExpenses.reduce(
-    (sum, expense) => sum + expense.amount,
-    0
+  const personalSpent = sumAmounts(
+    weekPersonalExpenses.map((expense) => expense.amount)
   )
 
   const topUpsByProject = new Map<
@@ -336,8 +388,7 @@ export function getWeeklyBudgetCoverage(
       projectId: string
       withdrawn: number
       returned: number
-      firstWithdrawalDate: string
-      firstWithdrawalIndex: number
+      firstWithdrawal: MovementPosition
     }
   >()
   const topUpsByPocket = new Map<
@@ -345,14 +396,18 @@ export function getWeeklyBudgetCoverage(
     {
       pocketId: string
       transferred: number
-      firstMovementDate: string
-      firstMovementIndex: number
+      firstMovement: MovementPosition
     }
   >()
 
   expenses.forEach((expense, index) => {
     if (expense.date < start || expense.date > end) {
       return
+    }
+    const position: MovementPosition = {
+      date: expense.date,
+      createdAt: expense.createdAt,
+      index,
     }
 
     if (
@@ -365,18 +420,21 @@ export function getWeeklyBudgetCoverage(
         projectId: expense.projectId,
         withdrawn: 0,
         returned: 0,
-        firstWithdrawalDate: expense.date,
-        firstWithdrawalIndex: index,
+        firstWithdrawal: position,
       }
 
       if (isProjectWithdrawal(expense)) {
-        if (item.withdrawn === 0) {
-          item.firstWithdrawalDate = expense.date
-          item.firstWithdrawalIndex = index
+        if (
+          item.withdrawn === 0 ||
+          compareMovementPosition(position, item.firstWithdrawal) < 0
+        ) {
+          item.firstWithdrawal = position
         }
-        item.withdrawn += expense.amount
+        item.withdrawn = roundToKopecks(item.withdrawn + expense.amount)
       }
-      if (isProjectReturn(expense)) item.returned += expense.amount
+      if (isProjectReturn(expense)) {
+        item.returned = roundToKopecks(item.returned + expense.amount)
+      }
 
       topUpsByProject.set(expense.projectId, item)
       return
@@ -392,47 +450,37 @@ export function getWeeklyBudgetCoverage(
       const item = existing ?? {
         pocketId: expense.pocketId,
         transferred: 0,
-        firstMovementDate: expense.date,
-        firstMovementIndex: index,
+        firstMovement: position,
       }
 
-      if (
-        expense.date < item.firstMovementDate ||
-        (expense.date === item.firstMovementDate &&
-          index < item.firstMovementIndex)
-      ) {
-        item.firstMovementDate = expense.date
-        item.firstMovementIndex = index
+      if (compareMovementPosition(position, item.firstMovement) < 0) {
+        item.firstMovement = position
       }
 
-      item.transferred += expense.amount
+      item.transferred = roundToKopecks(item.transferred + expense.amount)
       topUpsByPocket.set(expense.pocketId, item)
     }
   })
 
-  const overPersonalLimit = Math.max(personalSpent - weeklyLimit, 0)
+  const overPersonalLimit = roundToKopecks(
+    Math.max(personalSpent - weeklyLimit, 0)
+  )
   const coverageSources = [
     ...Array.from(topUpsByProject.values()).map((item) => ({
       kind: 'project' as const,
-      firstMovementDate: item.firstWithdrawalDate,
-      firstMovementIndex: item.firstWithdrawalIndex,
+      firstMovement: item.firstWithdrawal,
       item,
-      available: Math.max(item.withdrawn - item.returned, 0),
+      available: roundToKopecks(Math.max(item.withdrawn - item.returned, 0)),
     })),
     ...Array.from(topUpsByPocket.values()).map((item) => ({
       kind: 'pocket' as const,
-      firstMovementDate: item.firstMovementDate,
-      firstMovementIndex: item.firstMovementIndex,
+      firstMovement: item.firstMovement,
       item,
       available: Math.max(item.transferred, 0),
     })),
   ]
     .filter((source) => source.available > 0)
-    .sort((a, b) => {
-      const dateOrder = a.firstMovementDate.localeCompare(b.firstMovementDate)
-      if (dateOrder !== 0) return dateOrder
-      return a.firstMovementIndex - b.firstMovementIndex
-    })
+    .sort((a, b) => compareMovementPosition(a.firstMovement, b.firstMovement))
 
   let remainingCoverage = overPersonalLimit
   const projectSegments: WeeklyProjectTopUpSegment[] = []
@@ -440,7 +488,7 @@ export function getWeeklyBudgetCoverage(
 
   for (const source of coverageSources) {
     const covered = Math.min(remainingCoverage, source.available)
-    remainingCoverage -= covered
+    remainingCoverage = roundToKopecks(remainingCoverage - covered)
 
     if (source.kind === 'project') {
       projectSegments.push({
@@ -460,26 +508,21 @@ export function getWeeklyBudgetCoverage(
     }
   }
 
-  const projectTopUp = projectSegments.reduce(
-    (sum, segment) => sum + segment.available,
-    0
+  const projectTopUp = sumAmounts(
+    projectSegments.map((segment) => segment.available)
   )
-  const pocketTopUp = pocketSegments.reduce(
-    (sum, segment) => sum + segment.available,
-    0
+  const pocketTopUp = sumAmounts(
+    pocketSegments.map((segment) => segment.available)
   )
   const personalCovered = Math.min(personalSpent, weeklyLimit)
-  const projectCovered = projectSegments.reduce(
-    (sum, segment) => sum + segment.covered,
-    0
+  const projectCovered = sumAmounts(
+    projectSegments.map((segment) => segment.covered)
   )
-  const pocketCovered = pocketSegments.reduce(
-    (sum, segment) => sum + segment.covered,
-    0
+  const pocketCovered = sumAmounts(
+    pocketSegments.map((segment) => segment.covered)
   )
-  const uncovered = Math.max(
-    personalSpent - weeklyLimit - projectTopUp - pocketTopUp,
-    0
+  const uncovered = roundToKopecks(
+    Math.max(personalSpent - weeklyLimit - projectTopUp - pocketTopUp, 0)
   )
 
   return {
@@ -491,7 +534,7 @@ export function getWeeklyBudgetCoverage(
     projectCovered,
     pocketCovered,
     uncovered,
-    totalAvailable: weeklyLimit + projectTopUp + pocketTopUp,
+    totalAvailable: roundToKopecks(weeklyLimit + projectTopUp + pocketTopUp),
     start,
     end,
     projectSegments,
@@ -514,12 +557,11 @@ export function getSharedWeeklyBudgetCoverage(
       expense.date >= start &&
       expense.date <= end
   )
-  const personalSpent = weekSharedExpenses.reduce(
-    (sum, expense) => sum + expense.amount,
-    0
+  const personalSpent = sumAmounts(
+    weekSharedExpenses.map((expense) => expense.amount)
   )
   const personalCovered = Math.min(personalSpent, weeklyLimit)
-  const uncovered = Math.max(personalSpent - weeklyLimit, 0)
+  const uncovered = roundToKopecks(Math.max(personalSpent - weeklyLimit, 0))
 
   return {
     personalSpent,
@@ -570,17 +612,19 @@ export interface WeeklyBudgetSummary {
 export function getWeeklyBudgetSummary(
   coverage: WeeklyBudgetCoverage
 ): WeeklyBudgetSummary {
-  const topUp = coverage.projectTopUp + coverage.pocketTopUp
-  const effectiveLimit = coverage.weeklyLimit + topUp
-  const spent = coverage.personalSpent
+  // Every amount is rounded to kopecks: float noise such as 0.1 + 0.2 must
+  // not show an exactly spent limit as a 0 ₽ overrun.
+  const topUp = roundToKopecks(coverage.projectTopUp + coverage.pocketTopUp)
+  const effectiveLimit = roundToKopecks(coverage.weeklyLimit + topUp)
+  const spent = roundToKopecks(coverage.personalSpent)
 
   return {
     spent,
     baseLimit: coverage.weeklyLimit,
     topUp,
     effectiveLimit,
-    remaining: Math.max(effectiveLimit - spent, 0),
-    overBudget: Math.max(spent - effectiveLimit, 0),
+    remaining: roundToKopecks(Math.max(effectiveLimit - spent, 0)),
+    overBudget: roundToKopecks(Math.max(spent - effectiveLimit, 0)),
   }
 }
 

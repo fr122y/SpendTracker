@@ -1,5 +1,7 @@
 'use client'
 
+import { compareOperationsNewestFirst } from '@/shared/lib'
+
 import { ExpenseCard } from './expense-card'
 
 import type { Expense } from '@/shared/types'
@@ -36,9 +38,7 @@ export function ExpenseList({
     return <div className="py-8 text-center text-zinc-500">Нет расходов</div>
   }
 
-  const sortedExpenses = [...expenses].sort(
-    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
-  )
+  const sortedExpenses = [...expenses].sort(compareOperationsNewestFirst)
 
   return (
     <div className="flex flex-col gap-2">

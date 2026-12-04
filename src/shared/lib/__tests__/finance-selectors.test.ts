@@ -563,6 +563,44 @@ describe('project and personal expense selectors', () => {
 
     expect(result).toBe(900)
   })
+
+  it('counts cash on hand in kopecks, so the whole of it can be returned', () => {
+    const operation = (
+      id: string,
+      amount: number,
+      operationType: Expense['operationType']
+    ): Expense => ({
+      id,
+      description: 'Проектные деньги',
+      amount,
+      date: '2026-06-15',
+      category: 'Проектные деньги',
+      emoji: '💼',
+      projectId: 'project-9',
+      operationType,
+    })
+
+    // 0.7 + 0.1 is 0.7999999999999999 in floats.
+    expect(
+      getProjectCashOnHand(
+        [
+          operation('w1', 0.7, 'project_withdrawal'),
+          operation('w2', 0.1, 'project_withdrawal'),
+        ],
+        'project-9'
+      )
+    ).toBe(0.8)
+    expect(
+      getProjectCashOnHand(
+        [
+          operation('w1', 0.3, 'project_withdrawal'),
+          operation('r1', 0.1, 'project_return'),
+          operation('r2', 0.2, 'project_return'),
+        ],
+        'project-9'
+      )
+    ).toBe(0)
+  })
 })
 
 describe('getWeeklyBudgetCoverage', () => {
@@ -759,6 +797,70 @@ describe('getWeeklyBudgetCoverage', () => {
         transferred: 3000,
       },
     ])
+  })
+
+  it('shows no overrun when float sums equal the limit', () => {
+    // 0.1 + 0.2 is 0.30000000000000004 in floats.
+    const result = getWeeklyBudgetCoverage(
+      [
+        { ...personalExpense(0.1), id: 'a' },
+        { ...personalExpense(0.2), id: 'b' },
+      ],
+      new Date('2024-01-15'),
+      0.3
+    )
+
+    expect(result.personalSpent).toBe(0.3)
+    expect(result.uncovered).toBe(0)
+    expect(getWeeklyBudgetSummary(result)).toMatchObject({
+      spent: 0.3,
+      remaining: 0,
+      overBudget: 0,
+    })
+  })
+
+  it('finds the first movement of a source regardless of the list order', () => {
+    const newestFirst = [
+      personalExpense(13000),
+      {
+        ...projectWithdrawal('project-1-late', 'project-1', 1000, '2024-01-17'),
+        createdAt: '2024-01-17T10:00:00.000Z',
+      },
+      {
+        ...pocketTransfer('pocket-late', 'pocket-1', 2000, '2024-01-16'),
+        createdAt: '2024-01-16T12:00:00.000Z',
+      },
+      {
+        ...projectWithdrawal('project-2-only', 'project-2', 2000, '2024-01-16'),
+        createdAt: '2024-01-16T09:00:00.000Z',
+      },
+      {
+        ...projectWithdrawal(
+          'project-1-early',
+          'project-1',
+          1000,
+          '2024-01-15'
+        ),
+        createdAt: '2024-01-15T10:00:00.000Z',
+      },
+    ]
+
+    for (const expenses of [newestFirst, [...newestFirst].reverse()]) {
+      const result = getWeeklyBudgetCoverage(
+        expenses,
+        new Date('2024-01-15'),
+        10000
+      )
+      // project-1 first moved on the 15th; on the 16th project-2 was created
+      // before pocket-1.
+      expect(result.projectSegments).toEqual([
+        expect.objectContaining({ projectId: 'project-1', covered: 2000 }),
+        expect.objectContaining({ projectId: 'project-2', covered: 1000 }),
+      ])
+      expect(result.pocketSegments).toEqual([
+        expect.objectContaining({ pocketId: 'pocket-1', covered: 0 }),
+      ])
+    }
   })
 
   it('excludes pocket purchases from spend and counts transfers only as coverage', () => {
