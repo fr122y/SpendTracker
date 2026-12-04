@@ -8,6 +8,18 @@ import type { MoneyOperationType } from '@/shared/types'
 export const PROJECT_RETURN_EXCEEDS_CASH_ERROR =
   'Project return exceeds cash on hand'
 
+/**
+ * The project is not the user's or no longer exists. `addExpense` turns it
+ * into `{ status: 'project_not_found' }`, because Production strips the
+ * message of an error thrown by a Server Action.
+ */
+export class ProjectNotFoundError extends Error {
+  constructor() {
+    super('Project not found')
+    this.name = 'ProjectNotFoundError'
+  }
+}
+
 type ProjectTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
 interface ProjectCashOperation {
@@ -82,7 +94,7 @@ async function lockOwnedProject(
     .for(strength)
 
   if (!project) {
-    throw new Error('Project not found')
+    throw new ProjectNotFoundError()
   }
 }
 

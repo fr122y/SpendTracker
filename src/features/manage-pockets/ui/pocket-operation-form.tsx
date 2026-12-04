@@ -232,14 +232,6 @@ export function PocketOperationForm({
       return
     }
 
-    if (isPurchase && shouldUseManualCategory && selectedCategory) {
-      try {
-        await saveMappingAndGetResult(description.trim(), selectedCategory.id)
-      } catch {
-        // Mapping mutations handle optimistic rollback and error feedback.
-      }
-    }
-
     const operationType: MoneyOperationType = isPurchase
       ? 'expense'
       : 'pocket_transfer'
@@ -258,10 +250,19 @@ export function PocketOperationForm({
         pocketId,
         operationType,
       })
-      reset()
     } catch {
       setIsSubmitting(false)
       // The mutation state renders the retry message below.
+      return
+    }
+    reset()
+    // A rule for a manually chosen category is learned only from a saved
+    // purchase. The mapping mutation shows its own rollback toast.
+    if (isPurchase && shouldUseManualCategory && selectedCategory) {
+      void saveMappingAndGetResult(
+        description.trim(),
+        selectedCategory.id
+      ).catch(() => undefined)
     }
   }
 

@@ -21,7 +21,7 @@ jest.mock('@/shared/lib', () => ({
 }))
 
 jest.mock('@/shared/api', () => ({
-  queryKeys: { sharedBudgets: { all: ['shared-budgets'] } },
+  ...jest.requireActual('@/shared/api/query-keys'),
   archiveSharedBudget: jest.fn(async () => {
     if (shouldReject) throw new Error('archive failed')
   }),

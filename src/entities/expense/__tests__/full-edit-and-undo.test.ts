@@ -27,11 +27,7 @@ jest.mock('@/shared/lib', () => ({
 }))
 
 jest.mock('@/shared/api', () => ({
-  queryKeys: {
-    expenses: { all: ['expenses'] },
-    pockets: { all: ['pockets'] },
-    pocketBudgets: { all: ['pocket-budgets'] },
-  },
+  ...jest.requireActual('@/shared/api/query-keys'),
   getExpenses: jest.fn(),
   addExpense: jest.fn(),
   deleteExpense: jest.fn(async () => ({ status: 'deleted' })),

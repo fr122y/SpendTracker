@@ -12,6 +12,7 @@ import {
 import { useState, useRef, useEffect } from 'react'
 
 import { formatAmountInput, formatMoney } from '@/shared/lib'
+import { useRowRemovalFocus } from '@/shared/lib/hooks/use-row-removal-focus'
 import { ConfirmDialog, MathInput } from '@/shared/ui'
 
 import type { Expense } from '@/shared/types'
@@ -129,6 +130,10 @@ export function ExpenseCard({
   const inputRef = useRef<HTMLInputElement>(null)
   const cancelPendingBlurRef = useRef(false)
   const lastSavedAmountRef = useRef<number | null>(null)
+  // The row and its delete confirmation share one element: when a confirmed
+  // delete removes the row, focus goes to a neighbouring row, not to body.
+  const rowRef = useRef<HTMLDivElement>(null)
+  useRowRemovalFocus(rowRef)
 
   useEffect(() => {
     if (isEditing && inputRef.current) {
@@ -199,7 +204,12 @@ export function ExpenseCard({
 
   // Enhanced contrast with border-zinc-700 and bg-zinc-900/70, shadow-md for depth, hover states for feedback
   return (
-    <>
+    <div
+      ref={rowRef}
+      data-focus-row=""
+      tabIndex={-1}
+      className="min-w-0 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+    >
       <div
         data-operation-type={expense.operationType ?? 'expense'}
         className={`flex min-w-0 items-center justify-between gap-2 rounded-lg border ${isPocketTransfer ? 'border-dashed border-violet-500/40' : 'border-zinc-700'} bg-zinc-900/70 shadow-md p-2 sm:p-3 transition-all duration-200 ease-out hover:bg-zinc-800/80 hover:border-zinc-600 hover:-translate-y-0.5 hover:shadow-lg`}
@@ -320,6 +330,6 @@ export function ExpenseCard({
         }}
         onClose={() => setIsDeleteDialogOpen(false)}
       />
-    </>
+    </div>
   )
 }

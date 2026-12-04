@@ -35,7 +35,10 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
+  // One worker on every run: all tests share one account, and parallel tests
+  // break each other's totals and sessions. fullyParallel stays on so that CI
+  // keeps sharding by test rather than by file.
+  workers: 1,
   reporter: 'html',
   use: {
     baseURL: remoteBaseURL ?? 'http://localhost:3000',

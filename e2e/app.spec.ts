@@ -233,27 +233,6 @@ test.describe('SpendTracker', () => {
       await expenses.remove(first)
       await expenses.remove(second)
     })
-
-    test('should toggle layout edit mode from the header', async ({ page }) => {
-      // The layout editor is not available on phones: the button is hidden.
-      if ((page.viewportSize()?.width ?? 1280) < 768) {
-        await expect(
-          page
-            .getByRole('banner')
-            .getByRole('button', { name: /Редактировать/ })
-        ).toBeHidden()
-        return
-      }
-      const header = page.getByRole('banner')
-
-      await header.getByRole('button', { name: /Редактировать/ }).click()
-      await expect(header.getByRole('button', { name: /Готово/ })).toBeVisible()
-
-      await header.getByRole('button', { name: /Готово/ }).click()
-      await expect(
-        header.getByRole('button', { name: /Редактировать/ })
-      ).toBeVisible()
-    })
   })
 
   test.describe('Date Navigation', () => {
@@ -296,27 +275,6 @@ test.describe('SpendTracker', () => {
   })
 
   test.describe('Edit Mode', () => {
-    test('should toggle edit mode', async ({ page }) => {
-      // The layout editor is not available on phones: the button is hidden.
-      if ((page.viewportSize()?.width ?? 1280) < 768) {
-        await expect(
-          page
-            .getByRole('banner')
-            .getByRole('button', { name: /Редактировать/ })
-        ).toBeHidden()
-        return
-      }
-      const header = page.getByRole('banner')
-
-      await header.getByRole('button', { name: 'Редактировать' }).click()
-      await expect(header.getByRole('button', { name: 'Готово' })).toBeVisible()
-
-      await header.getByRole('button', { name: 'Готово' }).click()
-      await expect(
-        header.getByRole('button', { name: 'Редактировать' })
-      ).toBeVisible()
-    })
-
     test('should show widget titles in edit mode', async ({ page }) => {
       // The layout editor is not available on phones: the button is hidden.
       if ((page.viewportSize()?.width ?? 1280) < 768) {

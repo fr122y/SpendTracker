@@ -30,6 +30,7 @@ import {
   assertProjectOwned,
   getProjectCashEffect,
   isProjectCashOperation,
+  ProjectNotFoundError,
 } from './project-helpers'
 import {
   assertCanManageSharedBudgetExpense,
@@ -159,7 +160,19 @@ export async function getExpenses(): Promise<Expense[]> {
   }))
 }
 
-export async function addExpense(input: AddExpenseInput): Promise<Expense> {
+/**
+ * The operation names a project that is not the user's or no longer exists,
+ * for example one deleted in another tab. Nothing is stored.
+ */
+export interface ProjectNotFoundResult {
+  status: 'project_not_found'
+}
+
+export type AddExpenseResult = Expense | ProjectNotFoundResult
+
+export async function addExpense(
+  input: AddExpenseInput
+): Promise<AddExpenseResult> {
   const userId = await getUserId()
   const data = { ...input, amount: normalizeMoneyAmount(input.amount) }
   assertValidOperationAmount(data.amount)
@@ -286,30 +299,31 @@ export async function addExpense(input: AddExpenseInput): Promise<Expense> {
   }
 
   let inserted: Array<{ id: string }>
-  if (isProjectMovement && data.projectId) {
+  if (typeof data.projectId === 'string') {
     const projectId = data.projectId
-    inserted = await db.transaction(async (transaction) => {
-      await assertProjectCashCovers(transaction, {
-        userId,
-        projectId,
-        delta: getProjectCashEffect(operationType, data.amount),
+    try {
+      inserted = await db.transaction(async (transaction) => {
+        if (isProjectMovement) {
+          await assertProjectCashCovers(transaction, {
+            userId,
+            projectId,
+            delta: getProjectCashEffect(operationType, data.amount),
+          })
+        } else {
+          await assertProjectOwned(transaction, { userId, projectId })
+        }
+        return transaction
+          .insert(expenses)
+          .values(values)
+          .onConflictDoNothing({ target: expenses.id })
+          .returning({ id: expenses.id })
       })
-      return transaction
-        .insert(expenses)
-        .values(values)
-        .onConflictDoNothing({ target: expenses.id })
-        .returning({ id: expenses.id })
-    })
-  } else if (typeof data.projectId === 'string') {
-    const projectId = data.projectId
-    inserted = await db.transaction(async (transaction) => {
-      await assertProjectOwned(transaction, { userId, projectId })
-      return transaction
-        .insert(expenses)
-        .values(values)
-        .onConflictDoNothing({ target: expenses.id })
-        .returning({ id: expenses.id })
-    })
+    } catch (error) {
+      if (error instanceof ProjectNotFoundError) {
+        return { status: 'project_not_found' }
+      }
+      throw error
+    }
   } else {
     inserted = await db
       .insert(expenses)

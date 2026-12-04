@@ -303,29 +303,35 @@ describe('useViewport', () => {
         window.dispatchEvent(new Event('resize'))
       })
 
-      // Unmount before timeout completes
+      // The resize scheduled the debounce timeout.
+      expect(jest.getTimerCount()).toBe(1)
+
+      // Unmount before timeout completes: the cleanup clears the timeout.
       unmount()
 
-      // Advance timers - if timeout wasn't cleared, this would cause issues
-      act(() => {
-        jest.advanceTimersByTime(100)
-      })
-
-      // No errors should occur
-      expect(true).toBe(true)
+      expect(jest.getTimerCount()).toBe(0)
     })
   })
 
   describe('SSR safety', () => {
     it('should default to desktop during SSR', () => {
-      // This test verifies the initial state is 'desktop'
-      // which is SSR-safe as per the hook documentation
-      const { result } = renderHook(() => useViewport())
+      Object.defineProperty(window, 'innerWidth', {
+        writable: true,
+        configurable: true,
+        value: 375,
+      })
+      const seen: Viewport[] = []
 
-      // Initial state should be desktop (before useEffect runs)
-      // After useEffect runs, it will be updated to actual viewport
-      // But the hook is designed to handle SSR where useEffect doesn't run
-      expect(['mobile', 'tablet', 'desktop']).toContain(result.current)
+      // The first render runs before the effect measures the window, as on
+      // the server: it falls back to 'desktop' even on a phone-sized window.
+      const { result } = renderHook(() => {
+        const viewport = useViewport()
+        seen.push(viewport)
+        return viewport
+      })
+
+      expect(seen[0]).toBe('desktop')
+      expect(result.current).toBe('mobile')
     })
 
     it('resolves to null before measuring, then to the real viewport', () => {

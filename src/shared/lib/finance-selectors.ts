@@ -160,22 +160,19 @@ export function getProjectCashOnHand(
 }
 
 /**
- * Returns expenses for the specified month
+ * Returns expenses for the specified month. The month of an expense is the
+ * `YYYY-MM` prefix of its date string, so the time zone does not move it.
  */
 export function getMonthlyExpenses(
   expenses: Expense[],
   date: Date,
   scope: ExpenseScope = 'all'
 ): Expense[] {
-  const year = date.getFullYear()
-  const month = date.getMonth()
+  const period = formatDate(date).slice(0, 7)
 
-  return getScopedExpenses(expenses, scope).filter((expense) => {
-    const expenseDate = new Date(expense.date)
-    return (
-      expenseDate.getFullYear() === year && expenseDate.getMonth() === month
-    )
-  })
+  return getScopedExpenses(expenses, scope).filter(
+    (expense) => expense.date.slice(0, 7) === period
+  )
 }
 
 /**

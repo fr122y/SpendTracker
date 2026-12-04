@@ -41,33 +41,6 @@ jest.mock('@/entities/expense', () => ({
   },
 }))
 
-// Mock getMonthlyExpenses to use real implementation
-jest.mock('@/shared/lib', () => {
-  const actualLib = jest.requireActual('@/shared/lib')
-  return {
-    ...actualLib,
-    getMonthlyExpenses: (
-      expenses: Expense[],
-      date: Date,
-      scope: 'all' | 'personal' | 'shared' = 'all'
-    ) => {
-      const year = date.getFullYear()
-      const month = date.getMonth()
-      return expenses.filter((expense) => {
-        const expenseDate = new Date(expense.date)
-        return (
-          (expense.operationType ?? 'expense') === 'expense' &&
-          (scope === 'all' ||
-            (scope === 'personal' && !expense.sharedBudgetId) ||
-            (scope === 'shared' && expense.sharedBudgetId)) &&
-          expenseDate.getFullYear() === year &&
-          expenseDate.getMonth() === month
-        )
-      })
-    },
-  }
-})
-
 // Mock recharts to avoid rendering issues in tests
 jest.mock('recharts', () => {
   const OriginalModule = jest.requireActual('recharts')
@@ -498,51 +471,30 @@ describe('DailySpendingChart', () => {
   })
 
   describe('user interactions', () => {
-    it('calls setSelectedDate when clicking a bar', () => {
-      mockExpenses.push({
-        id: '1',
-        description: 'Test expense',
-        amount: 1000,
-        date: '2026-01-15',
-        category: 'Продукты',
-        emoji: '🛒',
-      })
+    it.each(['personalAmount', 'sharedAmount', 'projectAmount'])(
+      'selects the clicked day when clicking a %s bar',
+      (dataKey) => {
+        mockExpenses.push({
+          id: '1',
+          description: 'Test expense',
+          amount: 1000,
+          date: '2026-01-15',
+          category: 'Продукты',
+          emoji: '🛒',
+        })
 
-      render(<DailySpendingChart />)
+        render(<DailySpendingChart />)
 
-      const bar = screen.getByTestId('bar-personalAmount')
-      fireEvent.click(bar)
+        // The mocked Bar reports a click on the bar of January 15.
+        fireEvent.click(screen.getByTestId(`bar-${dataKey}`))
 
-      expect(mockSetSelectedDate).toHaveBeenCalled()
-    })
-
-    it('updates selected date to clicked day', () => {
-      mockExpenses.push({
-        id: '1',
-        description: 'Test expense',
-        amount: 1000,
-        date: '2026-01-15',
-        category: 'Продукты',
-        emoji: '🛒',
-      })
-
-      render(<DailySpendingChart />)
-
-      const bar = screen.getByTestId('bar-projectAmount')
-      fireEvent.click(bar)
-
-      // Check that setSelectedDate was called with a Date object
-      expect(mockSetSelectedDate).toHaveBeenCalledWith(expect.any(Date))
-    })
+        expect(mockSetSelectedDate).toHaveBeenCalledTimes(1)
+        expect(mockSetSelectedDate).toHaveBeenCalledWith(new Date(2026, 0, 15))
+      }
+    )
   })
 
   describe('month names', () => {
-    it('displays Январь for January', () => {
-      mockSelectedDate = new Date(2026, 0, 15)
-      render(<DailySpendingChart />)
-      expect(screen.getByText('Динамика за Январь 2026')).toBeInTheDocument()
-    })
-
     it('displays Февраль for February', () => {
       mockSelectedDate = new Date(2026, 1, 15)
       render(<DailySpendingChart />)

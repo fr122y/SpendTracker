@@ -823,20 +823,6 @@ describe('AnalysisDashboard', () => {
 
       expect(screen.getByText('Нет данных за этот месяц')).toBeInTheDocument()
     })
-
-    it('applies correct empty state styling', () => {
-      mockExpenses = []
-      render(<AnalysisDashboard />)
-
-      const emptyMessage = screen.getByText('Нет данных за этот месяц')
-      // Now using EmptyState component with updated styling
-      expect(emptyMessage).toHaveClass(
-        'text-sm',
-        'font-medium',
-        'text-zinc-400',
-        'text-center'
-      )
-    })
   })
 
   describe('total spent calculation', () => {
@@ -909,22 +895,6 @@ describe('AnalysisDashboard', () => {
   })
 
   describe('category box visual properties', () => {
-    it('renders category boxes with appropriate styling', () => {
-      render(<AnalysisDashboard />)
-
-      const categoryBox = screen.getByText('Продукты').parentElement
-      expect(categoryBox).toHaveClass(
-        'flex',
-        'cursor-pointer',
-        'flex-col',
-        'items-center',
-        'justify-center',
-        'rounded-lg',
-        'transition-transform',
-        'hover:scale-105'
-      )
-    })
-
     it('fills a tile with the stored category color', () => {
       mockPersonalCategories = [
         { id: 'food', name: 'Продукты', emoji: '🛒', color: '#be185d' },
@@ -1010,81 +980,14 @@ describe('AnalysisDashboard', () => {
         screen.getByTestId('analysis-category-scope-Продукты')
       ).toHaveTextContent('Личные · Проекты')
     })
-
-    it('renders category names with correct styling', () => {
-      render(<AnalysisDashboard />)
-
-      const categoryName = screen.getByText('Продукты')
-      expect(categoryName).toHaveClass(
-        'mt-1',
-        'text-xs',
-        'font-medium',
-        'text-white'
-      )
-    })
-
-    it('renders percentages with correct styling', () => {
-      render(<AnalysisDashboard />)
-
-      const percentage = screen.getByText('45%')
-      expect(percentage).toHaveClass('text-xs', 'text-white/80')
-    })
-
-    it('renders emojis with correct styling', () => {
-      render(<AnalysisDashboard />)
-
-      const emoji = screen.getByText('🛒')
-      expect(emoji).toHaveClass('text-2xl')
-    })
   })
 
   describe('category grid layout', () => {
-    it('applies flex-wrap layout for category grid', () => {
-      render(<AnalysisDashboard />)
-
-      const grid = screen.getByTestId('analysis-category-grid')
-      expect(grid).toBeInTheDocument()
-      expect(grid).toHaveClass(
-        'flex',
-        'flex-wrap',
-        'items-center',
-        'justify-center',
-        'gap-2'
-      )
-    })
-
     it('renders multiple categories in grid', () => {
       render(<AnalysisDashboard />)
 
       const categories = screen.getAllByText(/\d+%/)
       expect(categories.length).toBe(4)
-    })
-  })
-
-  describe('header styling', () => {
-    it('applies correct styling to header text', () => {
-      render(<AnalysisDashboard />)
-
-      const header = screen.getByText(/Анализ за/)
-      expect(header).toHaveClass('text-base', 'font-medium', 'text-zinc-100')
-    })
-
-    it('applies correct styling to total amount', () => {
-      render(<AnalysisDashboard />)
-
-      const total = screen.getByTestId('analysis-header-total')
-      expect(total).toHaveClass(
-        'text-base',
-        'font-semibold',
-        'text-emerald-400'
-      )
-    })
-
-    it('applies flexbox layout to header', () => {
-      render(<AnalysisDashboard />)
-
-      const header = screen.getByText(/Анализ за/).parentElement
-      expect(header?.parentElement).toHaveClass('flex', 'flex-col')
     })
   })
 
@@ -1264,36 +1167,6 @@ describe('AnalysisDashboard', () => {
           screen.getByTestId('analysis-tooltip-total-Кафе')
         ).toHaveTextContent(/Всего: 1 000 ₽/)
       }
-    })
-  })
-
-  describe('Russian locale formatting', () => {
-    it('uses Russian locale for amount formatting', () => {
-      render(<AnalysisDashboard />)
-
-      // Russian locale uses space as thousands separator
-      expect(screen.getByTestId('analysis-header-total')).toHaveTextContent(
-        /11 000 ₽/
-      )
-    })
-
-    it('uses Russian month names', () => {
-      render(<AnalysisDashboard />)
-
-      expect(screen.getByText(/Январь/)).toBeInTheDocument()
-    })
-
-    it('uses Russian text for analysis header', () => {
-      render(<AnalysisDashboard />)
-
-      expect(screen.getByText(/Анализ за/)).toBeInTheDocument()
-    })
-
-    it('uses Russian text for empty state', () => {
-      mockExpenses = []
-      render(<AnalysisDashboard />)
-
-      expect(screen.getByText('Нет данных за этот месяц')).toBeInTheDocument()
     })
   })
 

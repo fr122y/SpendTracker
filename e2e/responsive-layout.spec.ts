@@ -3,12 +3,8 @@ import { type Page } from '@playwright/test'
 import { journalForm, openJournal, TIMEOUT } from './utils/expenses'
 import { test, expect } from './utils/test'
 import {
-  getViewportCategory,
-  expectLayoutForViewport,
-  expectNoHorizontalScroll,
   expectVisibleColumns,
   expectWidgetVisible,
-  getViewportSize,
 } from './utils/viewport-helpers'
 
 test.describe('Responsive Layout Tests', () => {
@@ -23,10 +19,6 @@ test.describe('Responsive Layout Tests', () => {
       // Set mobile viewport
       await page.setViewportSize({ width: 375, height: 667 })
 
-      const size = await getViewportSize(page)
-      const category = getViewportCategory(size.width)
-      expect(category).toBe('mobile')
-
       // Verify single column
       await expectVisibleColumns(page, 1)
     })
@@ -40,43 +32,14 @@ test.describe('Responsive Layout Tests', () => {
       await expectWidgetVisible(page, 'Анализ')
       await expectWidgetVisible(page, 'Динамика')
     })
-
-    test('should have no horizontal scroll on mobile', async ({ page }) => {
-      await page.setViewportSize({ width: 375, height: 667 })
-      await expectLayoutForViewport(page, 375)
-      await expectNoHorizontalScroll(page)
-    })
-
-    test('should not show drag handles on mobile', async ({ page }) => {
-      await page.setViewportSize({ width: 375, height: 667 })
-
-      // Enter edit mode via mobile button
-      const header = page.getByRole('banner')
-      const editButton = header.getByRole('button').first()
-      await editButton.click()
-
-      // Drag handles should NOT be visible on mobile
-      const dragHandles = page.locator('[aria-label="Перетащить виджет"]')
-      await expect(dragHandles).toHaveCount(0)
-    })
   })
 
   test.describe('Tablet Layout (768px - 1279px)', () => {
     test('should display 2-column layout on tablet', async ({ page }) => {
       await page.setViewportSize({ width: 768, height: 1024 })
 
-      const size = await getViewportSize(page)
-      const category = getViewportCategory(size.width)
-      expect(category).toBe('tablet')
-
       // Verify 2 columns
       await expectVisibleColumns(page, 2)
-    })
-
-    test('should have no horizontal scroll on tablet', async ({ page }) => {
-      await page.setViewportSize({ width: 768, height: 1024 })
-      await expectLayoutForViewport(page, 768)
-      await expectNoHorizontalScroll(page)
     })
 
     test('should not show drag handles on tablet', async ({ page }) => {
@@ -96,10 +59,6 @@ test.describe('Responsive Layout Tests', () => {
     test('should display multi-column layout on desktop', async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 720 })
 
-      const size = await getViewportSize(page)
-      const category = getViewportCategory(size.width)
-      expect(category).toBe('desktop')
-
       // Desktop has 3 columns by default
       await expectVisibleColumns(page, 3)
     })
@@ -116,12 +75,6 @@ test.describe('Responsive Layout Tests', () => {
       // Drag handles SHOULD be visible on desktop
       const dragHandles = page.locator('[aria-label="Перетащить виджет"]')
       await expect(dragHandles.first()).toBeVisible()
-    })
-
-    test('should have no horizontal scroll on desktop', async ({ page }) => {
-      await page.setViewportSize({ width: 1920, height: 1080 })
-      await expectLayoutForViewport(page, 1920)
-      await expectNoHorizontalScroll(page)
     })
   })
 

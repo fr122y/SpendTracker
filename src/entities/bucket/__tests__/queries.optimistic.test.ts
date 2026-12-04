@@ -18,7 +18,7 @@ jest.mock('@/shared/lib', () => ({
 }))
 
 jest.mock('@/shared/api', () => ({
-  queryKeys: { buckets: { all: ['buckets'] } },
+  ...jest.requireActual('@/shared/api/query-keys'),
   getBuckets: jest.fn(),
   updateBuckets: jest.fn(async (buckets: AllocationBucket[]) => {
     const firstId = buckets[0]?.id ?? ''

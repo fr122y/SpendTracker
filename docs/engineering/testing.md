@@ -5,8 +5,7 @@ Read this before writing or changing a Jest test or an e2e spec.
 ## Jest
 
 - Unit and UI tests live in `__tests__` folders as `*.test.ts(x)`; the shared
-  setup is `src/test/setup.ts`. Form test helpers live in
-  `src/features/test-utils/expense-form-helpers.tsx`.
+  setup is `src/test/setup.ts`.
 - Prefer TDD: write or update the test before the implementation.
 - A bug fix carries a regression test when technically reasonable: it fails
   without the fix and passes with it.

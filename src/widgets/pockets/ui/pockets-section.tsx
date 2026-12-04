@@ -318,8 +318,11 @@ function PocketDetail({
           </div>
 
           {historyKind && (
+            // The history takes focus when its last operation is deleted.
             <div
-              className="space-y-2"
+              data-focus-row-list=""
+              tabIndex={-1}
+              className="space-y-2 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
               aria-label={
                 historyKind === 'purchase'
                   ? 'История покупок'

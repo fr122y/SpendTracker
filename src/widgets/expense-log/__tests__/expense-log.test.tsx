@@ -149,8 +149,6 @@ jest.mock('@/shared/lib', () => ({
   // The real selectors, so the day and scope rules under test are the app's.
   getDailyOperations: jest.requireActual('@/shared/lib/finance-selectors')
     .getDailyOperations,
-  getDailyExpenseTotal: jest.requireActual('@/shared/lib/finance-selectors')
-    .getDailyExpenseTotal,
   cn: jest.fn((...args: unknown[]) => {
     return args
       .flat()
@@ -328,13 +326,6 @@ describe('ExpenseLog', () => {
 
       const expenseCount = screen.getByTestId('expense-count')
       // Should show 4 operations (not including yesterday's expense)
-      expect(expenseCount).toHaveTextContent('4')
-    })
-
-    it('shows project expenses in the default journal view', () => {
-      render(<ExpenseLog />)
-
-      const expenseCount = screen.getByTestId('expense-count')
       expect(expenseCount).toHaveTextContent('4')
     })
 
@@ -537,8 +528,10 @@ describe('ExpenseLog', () => {
     it('calculates total for multiple expenses', () => {
       render(<ExpenseLog />)
 
-      // 250 + 450 + 100 = 800
-      expect(screen.getByText(/800 ₽/)).toBeInTheDocument()
+      // 250 + 450 + 100 + 5 000 = 5 800; the 300 of the day before is left out.
+      expect(screen.getByTestId('expense-log-total')).toHaveTextContent(
+        /^5\s800 ₽$/
+      )
     })
 
     it('shows zero when no expenses for the day', () => {
@@ -620,6 +613,105 @@ describe('ExpenseLog', () => {
       )
       expect(total).toHaveTextContent(/1 200 ₽/)
     })
+
+    describe('follows the operation filter', () => {
+      beforeEach(() => {
+        mockExpenses = [
+          {
+            id: 'personal-1',
+            description: 'Coffee',
+            amount: 1000,
+            date: '2026-01-23',
+            category: 'Кафе',
+            emoji: '☕',
+          },
+          {
+            id: 'project-1',
+            description: 'Project expense',
+            amount: 500,
+            date: '2026-01-23',
+            category: 'Проект',
+            emoji: '💼',
+            projectId: 'project-123',
+          },
+          {
+            id: 'project-withdrawal-1',
+            description: 'Taken from project',
+            amount: 700,
+            date: '2026-01-23',
+            category: 'Проект',
+            emoji: '💼',
+            projectId: 'project-123',
+            operationType: 'project_withdrawal',
+          },
+          {
+            id: 'pocket-transfer-1',
+            description: 'Groceries from pocket',
+            amount: 300,
+            date: '2026-01-23',
+            category: 'Перевод из кармана',
+            emoji: '↗️',
+            pocketId: 'pocket-1',
+            operationType: 'pocket_transfer',
+          },
+          {
+            id: 'shared-1',
+            description: 'Dinner',
+            amount: 200,
+            date: '2026-01-23',
+            category: 'Продукты',
+            emoji: '🧺',
+            sharedBudgetId: 'shared-budget-1',
+          },
+        ]
+      })
+
+      const selectOperationFilter = (name: string) =>
+        fireEvent.click(
+          within(screen.getByLabelText('Фильтр операций')).getByRole('button', {
+            name,
+          })
+        )
+
+      it('counts only the expenses among the rows the filter shows', () => {
+        render(<ExpenseLog />)
+        const total = screen.getByTestId('expense-log-total')
+        expect(total).toHaveTextContent(/^1 700 ₽$/)
+
+        selectOperationFilter('Проекты')
+        expect(screen.getByTestId('expense-count')).toHaveTextContent('2')
+        expect(total).toHaveTextContent(/^500 ₽$/)
+
+        selectOperationFilter('Расходы')
+        expect(total).toHaveTextContent(/^1 700 ₽$/)
+      })
+
+      it('shows zero for movements only', () => {
+        render(<ExpenseLog />)
+
+        selectOperationFilter('Движение')
+
+        expect(screen.getByTestId('expense-count')).toHaveTextContent('2')
+        expect(screen.getByTestId('expense-log-total')).toHaveTextContent(
+          /^0 ₽$/
+        )
+      })
+
+      it('applies the budget and operation filters together', () => {
+        render(<ExpenseLog />)
+
+        fireEvent.click(
+          within(screen.getByLabelText('Фильтр бюджета')).getByRole('button', {
+            name: 'Общие',
+          })
+        )
+        selectOperationFilter('Проекты')
+
+        expect(screen.getByTestId('expense-log-total')).toHaveTextContent(
+          /^0 ₽$/
+        )
+      })
+    })
   })
 
   describe('empty state', () => {
@@ -669,54 +761,13 @@ describe('ExpenseLog', () => {
 
       expect(mockDeleteExpense).toHaveBeenCalledWith('test-id')
     })
-
-    it('provides correct onDelete callback', () => {
-      render(<ExpenseLog />)
-
-      const deleteButton = screen.getByText('Delete Test')
-      deleteButton.click()
-
-      expect(mockDeleteExpense).toHaveBeenCalledTimes(1)
-    })
   })
 
   describe('integration with stores', () => {
-    it('reads expenses from expense store', () => {
-      render(<ExpenseLog />)
-
-      expect(screen.getByTestId('expense-list')).toBeInTheDocument()
-      expect(screen.getByTestId('expense-count')).toHaveTextContent('4')
-    })
-
     it('reads selected date from session store', () => {
       render(<ExpenseLog />)
 
       expect(screen.getByText(/23 января 2026/)).toBeInTheDocument()
-    })
-
-    it('reads deleteExpense action from expense store', () => {
-      render(<ExpenseLog />)
-
-      const deleteButton = screen.getByText('Delete Test')
-      deleteButton.click()
-
-      expect(mockDeleteExpense).toHaveBeenCalled()
-    })
-  })
-
-  describe('ExpenseList integration', () => {
-    it('passes filtered expenses to ExpenseList', () => {
-      render(<ExpenseLog />)
-
-      const expenseCount = screen.getByTestId('expense-count')
-      expect(expenseCount).toHaveTextContent('4')
-    })
-
-    it('passes onDelete handler to ExpenseList', () => {
-      render(<ExpenseLog />)
-
-      const deleteButton = screen.getByText('Delete Test')
-      expect(deleteButton).toBeInTheDocument()
     })
   })
 
@@ -924,7 +975,8 @@ describe('ExpenseLog', () => {
     it('applies correct styling to total amount', () => {
       render(<ExpenseLog />)
 
-      const total = screen.getByText(/800 ₽/)
+      const total = screen.getByTestId('expense-log-total')
+      expect(total).toHaveTextContent(/^5\s800 ₽$/)
       expect(total).toHaveClass(
         'text-base',
         'font-semibold',

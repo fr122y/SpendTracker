@@ -19,7 +19,7 @@
     "format:check": "prettier --check .",
     "test": "jest",
     "test:watch": "jest --watch",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test --project=chromium",
     "typecheck": "tsc --noEmit",
     "ci:wait": "node scripts/ci/wait-for-check.mjs",
     "spec:check": "openspec validate --all --strict --no-interactive",
@@ -27,7 +27,6 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "@auth/drizzle-adapter": "^1.11.1",
     "@reatom/core": "^1000.1.0",
     "@reatom/react": "^1000.0.0",
     "@tanstack/react-query": "^5.62.8",

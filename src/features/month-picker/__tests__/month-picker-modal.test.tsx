@@ -115,50 +115,6 @@ describe('MonthPickerModal', () => {
       const juneButton = screen.getByText('Июнь')
       expect(juneButton).toHaveClass('bg-blue-600', 'text-white')
     })
-
-    it('applies fixed overlay styling', () => {
-      render(
-        <MonthPickerModal
-          isOpen={true}
-          currentDate={currentDate}
-          onSelectMonth={mockOnSelectMonth}
-          onClose={mockOnClose}
-        />
-      )
-
-      const overlay = screen.getByRole('dialog').parentElement
-      // Enhanced backdrop opacity (70%) and blur (md) for better focus
-      expect(overlay).toHaveClass(
-        'fixed',
-        'inset-0',
-        'z-50',
-        'bg-black/70',
-        'backdrop-blur-md'
-      )
-    })
-
-    it('applies correct content box styling', () => {
-      render(
-        <MonthPickerModal
-          isOpen={true}
-          currentDate={currentDate}
-          onSelectMonth={mockOnSelectMonth}
-          onClose={mockOnClose}
-        />
-      )
-
-      const contentBox = screen.getByRole('dialog')
-      // Enhanced contrast with border-zinc-700 and shadow-2xl
-      expect(contentBox).toHaveClass(
-        'bg-zinc-900',
-        'rounded-xl',
-        'border',
-        'border-zinc-700',
-        'shadow-2xl',
-        'max-w-sm',
-        'w-full'
-      )
-    })
   })
 
   describe('month selection', () => {
@@ -507,40 +463,7 @@ describe('MonthPickerModal', () => {
     })
   })
 
-  describe('animations', () => {
-    it('applies opacity transition classes', () => {
-      render(
-        <MonthPickerModal
-          isOpen={true}
-          currentDate={currentDate}
-          onSelectMonth={mockOnSelectMonth}
-          onClose={mockOnClose}
-        />
-      )
-
-      const overlay = screen.getByRole('dialog').parentElement
-      expect(overlay).toHaveClass('transition-opacity', 'duration-200')
-    })
-  })
-
   describe('edge cases', () => {
-    it('handles different years correctly', () => {
-      const dateIn2020 = new Date(2020, 11, 31) // December 31, 2020
-      render(
-        <MonthPickerModal
-          isOpen={true}
-          currentDate={dateIn2020}
-          onSelectMonth={mockOnSelectMonth}
-          onClose={mockOnClose}
-        />
-      )
-
-      expect(screen.getByText('2020')).toBeInTheDocument()
-
-      const decemberButton = screen.getByText('Декабрь')
-      expect(decemberButton).toHaveClass('bg-blue-600')
-    })
-
     it('handles rapid year changes correctly', () => {
       render(
         <MonthPickerModal

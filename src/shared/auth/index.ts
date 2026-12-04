@@ -20,8 +20,8 @@ import {
 } from './session-revocation'
 import { SIGN_IN_RATE_LIMITED_CODE } from './sign-in-errors'
 
-import type { JWT } from '@auth/core/jwt'
 import type { Session } from 'next-auth'
+import type { JWT } from 'next-auth/jwt'
 
 /** Receives the validated token of the request while `auth()` runs inside. */
 const tokenCapture = new AsyncLocalStorage<{ token: JWT | null }>()

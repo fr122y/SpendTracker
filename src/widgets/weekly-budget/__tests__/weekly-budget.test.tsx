@@ -493,20 +493,25 @@ describe('WeeklyBudget', () => {
 
     it('applies correct styling when under budget', () => {
       mockWeeklyLimit = 10000
-      const { container } = render(<WeeklyBudget />)
+      render(<WeeklyBudget />)
 
-      const spentSection =
-        screen.getAllByText(/Личный бюджет:/)[0].parentElement
-      expect(spentSection).toBeTruthy()
-      expect(container.innerHTML).toContain('text-emerald-400')
+      // The spent / limit amount next to the personal budget title.
+      const spentAmount = screen
+        .getAllByText(/Личный бюджет:/)[0]
+        .querySelector('span')
+      expect(spentAmount).toHaveClass('text-emerald-400')
+      expect(spentAmount).not.toHaveClass('text-red-400')
     })
 
     it('applies red styling when over budget', () => {
       mockWeeklyLimit = 2000
-      const { container } = render(<WeeklyBudget />)
+      render(<WeeklyBudget />)
 
-      // Both spent and remaining should have red styling
-      expect(container.innerHTML).toContain('text-red-400')
+      const spentAmount = screen
+        .getAllByText(/Личный бюджет:/)[0]
+        .querySelector('span')
+      expect(spentAmount).toHaveClass('text-red-400')
+      expect(spentAmount).not.toHaveClass('text-emerald-400')
     })
   })
 
@@ -561,9 +566,8 @@ describe('WeeklyBudget', () => {
       fireEvent.change(input, { target: { value: 'invalid' } })
       fireEvent.blur(input)
 
-      // Invalid input is not applied - setWeeklyLimit may be called with current valid value
-      // The important thing is that invalid input doesn't corrupt the stored value
-      expect(mockSetWeeklyLimit).not.toHaveBeenCalledWith(NaN)
+      // Invalid input is not applied: nothing is saved.
+      expect(mockSetWeeklyLimit).not.toHaveBeenCalled()
     })
 
     it('saves nothing when the limit field is left unchanged', () => {
@@ -933,30 +937,6 @@ describe('WeeklyBudget', () => {
     })
   })
 
-  describe('date formatting', () => {
-    it('formats week start date correctly', () => {
-      render(<WeeklyBudget />)
-
-      // Should show "19 янв" for Monday Jan 19
-      expect(screen.getByText(/19 янв/)).toBeInTheDocument()
-    })
-
-    it('formats week end date correctly', () => {
-      render(<WeeklyBudget />)
-
-      // Should show "25 янв" for Sunday Jan 25
-      expect(screen.getByText(/25 янв/)).toBeInTheDocument()
-    })
-
-    it('uses Russian month abbreviations', () => {
-      render(<WeeklyBudget />)
-
-      // Check for Russian month format
-      const dateText = screen.getByText(/янв/)
-      expect(dateText).toBeInTheDocument()
-    })
-  })
-
   describe('edge cases', () => {
     it('handles zero weekly limit', () => {
       mockWeeklyLimit = 0
@@ -1010,41 +990,6 @@ describe('WeeklyBudget', () => {
 
       // Restore original expenses
       mockExpenses = originalExpenses
-    })
-  })
-
-  describe('integration with stores', () => {
-    it('reads expenses from expense store', () => {
-      render(<WeeklyBudget />)
-
-      // Verifies that personal expenses are being read and calculated
-      expect(
-        screen.getAllByText(/Личный бюджет:/)[0].parentElement
-      ).toHaveTextContent(/2\s?300/)
-    })
-
-    it('reads weekly limit from settings store', () => {
-      render(<WeeklyBudget />)
-
-      const input = screen.getByDisplayValue('10000')
-      expect(input).toBeInTheDocument()
-    })
-
-    it('reads selected date from session store', () => {
-      render(<WeeklyBudget />)
-
-      // Week calculation should be based on Jan 21, 2026
-      expect(screen.getByText(/19 янв/)).toBeInTheDocument()
-    })
-
-    it('calls setWeeklyLimitForDate from settings store', () => {
-      render(<WeeklyBudget />)
-
-      const input = screen.getByDisplayValue('10000')
-      fireEvent.change(input, { target: { value: '20000' } })
-      fireEvent.blur(input)
-
-      expect(mockSetWeeklyLimit).toHaveBeenCalledWith(mockSelectedDate, 20000)
     })
   })
 

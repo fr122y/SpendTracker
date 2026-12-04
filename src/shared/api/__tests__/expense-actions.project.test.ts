@@ -77,6 +77,7 @@ import {
   assertProjectCashCovers,
   assertProjectOwned,
   PROJECT_RETURN_EXCEEDS_CASH_ERROR,
+  ProjectNotFoundError,
 } from '../project-helpers'
 
 const dbModule = jest.requireMock('@/shared/db') as {
@@ -133,14 +134,39 @@ describe('expense-actions project link', () => {
     expect(dbModule.__mocks.insertValues).not.toHaveBeenCalled()
   })
 
-  it('stores no expense for a foreign or deleted project', async () => {
-    assertOwned.mockRejectedValueOnce(new Error('Project not found'))
+  it('answers project_not_found and stores no expense for a foreign or deleted project', async () => {
+    assertOwned.mockRejectedValueOnce(new ProjectNotFoundError())
 
-    await expect(addExpense(projectExpense)).rejects.toThrow(
-      'Project not found'
-    )
+    await expect(addExpense(projectExpense)).resolves.toEqual({
+      status: 'project_not_found',
+    })
     expect(dbModule.__mocks.txInsertValues).not.toHaveBeenCalled()
     expect(dbModule.__mocks.insertValues).not.toHaveBeenCalled()
+  })
+
+  it.each(['project_withdrawal', 'project_return'] as const)(
+    'answers project_not_found for a %s of a deleted project',
+    async (operationType) => {
+      assertCash.mockRejectedValueOnce(new ProjectNotFoundError())
+
+      await expect(
+        addExpense({
+          description: 'наличные',
+          amount: 300,
+          date: '2026-06-15',
+          projectId: 'project-1',
+          operationType,
+        })
+      ).resolves.toEqual({ status: 'project_not_found' })
+      expect(dbModule.__mocks.txInsertValues).not.toHaveBeenCalled()
+      expect(dbModule.__mocks.insertValues).not.toHaveBeenCalled()
+    }
+  )
+
+  it('still throws other failures of the project check', async () => {
+    assertOwned.mockRejectedValueOnce(new Error('connection lost'))
+
+    await expect(addExpense(projectExpense)).rejects.toThrow('connection lost')
   })
 
   it('adds an expense without a project without a project check', async () => {
@@ -224,7 +250,7 @@ describe('expense-actions project link', () => {
           userId: 'user-1',
           projectId: 'project-9',
         })
-      ).rejects.toThrow('Project not found')
+      ).rejects.toThrow(ProjectNotFoundError)
     })
   })
 })

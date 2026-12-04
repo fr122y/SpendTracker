@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { createEvent, fireEvent, render, screen } from '@testing-library/react'
 
 import { ColumnResizer } from '../ui/column-resizer'
 
@@ -31,8 +31,15 @@ describe('ColumnResizer', () => {
   it('calls onResize when dragged', () => {
     const onResize = jest.fn()
     render(
-      <ColumnResizer columnId="col-1" onResize={onResize} isEditMode={true} />
+      <div data-testid="grid" data-grid-container>
+        <ColumnResizer columnId="col-1" onResize={onResize} isEditMode={true} />
+      </div>
     )
+    // The delta is a share of the grid container, not of the window.
+    Object.defineProperty(screen.getByTestId('grid'), 'clientWidth', {
+      configurable: true,
+      value: 1000,
+    })
 
     const separator = screen.getByRole('separator')
 
@@ -41,18 +48,21 @@ describe('ColumnResizer', () => {
       effectAllowed: '',
     }
 
-    // Simulate drag start
-    fireEvent.dragStart(separator, {
-      clientX: 100,
+    // jsdom has no DragEvent, so clientX from the init object is dropped;
+    // set it on the created event instead.
+    const dragStart = createEvent.dragStart(separator, {
       dataTransfer: mockDataTransfer,
     })
+    Object.defineProperty(dragStart, 'clientX', { value: 100 })
+    fireEvent(separator, dragStart)
 
-    // Simulate drag end
-    fireEvent.dragEnd(separator, {
-      clientX: 150,
-    })
+    const dragEnd = createEvent.dragEnd(separator)
+    Object.defineProperty(dragEnd, 'clientX', { value: 150 })
+    fireEvent(separator, dragEnd)
 
-    expect(onResize).toHaveBeenCalled()
+    // 50px of a 1000px container is 5 percent.
+    expect(onResize).toHaveBeenCalledTimes(1)
+    expect(onResize).toHaveBeenCalledWith('col-1', 5)
   })
 
   it('has proper aria label', () => {
