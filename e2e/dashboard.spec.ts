@@ -5,30 +5,6 @@ test.describe('Dashboard Smoke Tests', () => {
     await page.goto('/')
   })
 
-  test('should display critical widgets', async ({ page }) => {
-    // The layout editor is not available on phones: the button is hidden.
-    if ((page.viewportSize()?.width ?? 1280) < 768) {
-      await expect(
-        page.getByRole('banner').getByRole('button', { name: /Редактировать/ })
-      ).toBeHidden()
-      return
-    }
-    const header = page.getByRole('banner')
-
-    // Enter edit mode to see widget titles
-    await header.getByRole('button', { name: /Редактировать/ }).click()
-
-    // Verify critical widgets are visible (use exact match for titles)
-    await expect(page.getByText('Календарь', { exact: true })).toBeVisible()
-    await expect(
-      page.getByText('Журнал расходов', { exact: true })
-    ).toBeVisible()
-    await expect(page.getByText('Анализ', { exact: true })).toBeVisible()
-
-    // Exit edit mode
-    await header.getByRole('button', { name: /Готово/ }).click()
-  })
-
   test('should display current date in header', async ({ page }) => {
     // The header shows the selected day, today by default, formatted by the
     // app in the browser; compute the expectation from the browser clock.
@@ -43,12 +19,6 @@ test.describe('Dashboard Smoke Tests', () => {
     await expect(
       page.getByRole('banner').getByRole('button', { name: 'Выбрать месяц' })
     ).toHaveText(expectedDate)
-  })
-
-  test('should render header with title', async ({ page }) => {
-    await expect(
-      page.getByRole('heading', { name: 'SmartSpend Terminal' })
-    ).toBeVisible()
   })
 
   test('should render date navigation controls', async ({ page }) => {

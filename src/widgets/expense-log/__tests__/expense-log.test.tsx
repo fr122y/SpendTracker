@@ -331,13 +331,6 @@ describe('ExpenseLog', () => {
       expect(expenseCount).toHaveTextContent('4')
     })
 
-    it('shows project expenses in the default journal view', () => {
-      render(<ExpenseLog />)
-
-      const expenseCount = screen.getByTestId('expense-count')
-      expect(expenseCount).toHaveTextContent('4')
-    })
-
     it('filters pocket purchases and transfers together', () => {
       mockExpenses = [
         ...mockExpenses,
@@ -669,54 +662,13 @@ describe('ExpenseLog', () => {
 
       expect(mockDeleteExpense).toHaveBeenCalledWith('test-id')
     })
-
-    it('provides correct onDelete callback', () => {
-      render(<ExpenseLog />)
-
-      const deleteButton = screen.getByText('Delete Test')
-      deleteButton.click()
-
-      expect(mockDeleteExpense).toHaveBeenCalledTimes(1)
-    })
   })
 
   describe('integration with stores', () => {
-    it('reads expenses from expense store', () => {
-      render(<ExpenseLog />)
-
-      expect(screen.getByTestId('expense-list')).toBeInTheDocument()
-      expect(screen.getByTestId('expense-count')).toHaveTextContent('4')
-    })
-
     it('reads selected date from session store', () => {
       render(<ExpenseLog />)
 
       expect(screen.getByText(/23 января 2026/)).toBeInTheDocument()
-    })
-
-    it('reads deleteExpense action from expense store', () => {
-      render(<ExpenseLog />)
-
-      const deleteButton = screen.getByText('Delete Test')
-      deleteButton.click()
-
-      expect(mockDeleteExpense).toHaveBeenCalled()
-    })
-  })
-
-  describe('ExpenseList integration', () => {
-    it('passes filtered expenses to ExpenseList', () => {
-      render(<ExpenseLog />)
-
-      const expenseCount = screen.getByTestId('expense-count')
-      expect(expenseCount).toHaveTextContent('4')
-    })
-
-    it('passes onDelete handler to ExpenseList', () => {
-      render(<ExpenseLog />)
-
-      const deleteButton = screen.getByText('Delete Test')
-      expect(deleteButton).toBeInTheDocument()
     })
   })
 

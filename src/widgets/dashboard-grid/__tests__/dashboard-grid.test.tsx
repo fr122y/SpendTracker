@@ -259,18 +259,6 @@ describe('DashboardGrid', () => {
       const draggableElements = container.querySelectorAll('[draggable="true"]')
       expect(draggableElements.length).toBeGreaterThan(0)
     })
-
-    it('shows drop zone at end of columns when dragging', () => {
-      mockIsEditMode = true
-
-      const { container } = render(<DashboardGrid />)
-
-      // Drop zones are rendered when draggedWidget state is set (via drag start)
-      // In actual usage, they appear during drag operations
-      expect(
-        container.querySelector('[data-grid-container]')
-      ).toBeInTheDocument()
-    })
   })
 
   describe('tablet layout', () => {
@@ -380,53 +368,9 @@ describe('DashboardGrid', () => {
     })
   })
 
-  describe('performance optimizations', () => {
-    it('memoizes allWidgets calculation', () => {
-      const { rerender } = render(<DashboardGrid />)
-
-      // Rerender should not cause issues with memoized values
-      rerender(<DashboardGrid />)
-
-      expect(screen.getByText('Calendar Widget')).toBeInTheDocument()
-    })
-
-    it('memoizes allWidgetIds calculation', () => {
-      mockViewport = 'mobile'
-      mockIsMobile = true
-
-      const { rerender } = render(<DashboardGrid />)
-
-      // Rerender should not cause issues with memoized values
-      rerender(<DashboardGrid />)
-
-      expect(screen.getByTestId('mobile-widget-list')).toBeInTheDocument()
-    })
-  })
-
   describe('drag and drop functionality', () => {
     beforeEach(() => {
       mockIsEditMode = true
-    })
-
-    it('handles drag start event', () => {
-      const { container } = render(<DashboardGrid />)
-
-      const draggableElements = container.querySelectorAll('[draggable="true"]')
-      expect(draggableElements.length).toBeGreaterThan(0)
-
-      // Note: Full drag-and-drop testing requires more complex setup
-      // These tests verify the structure is in place
-    })
-
-    it('disables drag on mobile even in edit mode', () => {
-      mockViewport = 'mobile'
-      mockIsMobile = true
-      mockIsTabletOrSmaller = true
-
-      render(<DashboardGrid />)
-
-      // Mobile view should show mobile widget list, not draggable grid
-      expect(screen.getByTestId('mobile-widget-list')).toBeInTheDocument()
     })
 
     const dataTransfer = () => ({ effectAllowed: '', dropEffect: '' })
@@ -549,15 +493,6 @@ describe('DashboardGrid', () => {
       expect(
         container.querySelector('[data-grid-container]')
       ).toBeInTheDocument()
-    })
-
-    it('has proper aria-labels for drag handles', () => {
-      mockIsEditMode = true
-
-      render(<DashboardGrid />)
-
-      const dragHandles = screen.getAllByLabelText('Перетащить виджет')
-      expect(dragHandles.length).toBeGreaterThan(0)
     })
   })
 

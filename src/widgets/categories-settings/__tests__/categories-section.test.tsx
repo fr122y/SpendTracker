@@ -10,10 +10,6 @@ jest.mock('@/features/manage-categories', () => ({
 }))
 
 describe('CategoriesSection', () => {
-  it('renders without crashing', () => {
-    expect(() => render(<CategoriesSection />)).not.toThrow()
-  })
-
   it('displays heading text "Управление категориями"', () => {
     render(<CategoriesSection />)
 

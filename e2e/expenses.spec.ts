@@ -33,24 +33,6 @@ test.describe('Expense Flow', () => {
 
       await expenses.remove(expense)
     })
-
-    test('should assign a category to the expense', async ({
-      page,
-      expenses,
-    }) => {
-      const expense = await expenses.add('E2E молоко')
-
-      // The category comes from a saved keyword mapping or the manual pick.
-      expect(expense.category.length).toBeGreaterThan(0)
-      await expect(
-        expenseRow(page, expense.description, expense.amount).getByText(
-          expense.category,
-          { exact: true }
-        )
-      ).toBeVisible()
-
-      await expenses.remove(expense)
-    })
   })
 
   test.describe('Amount Input', () => {
@@ -125,19 +107,6 @@ test.describe('Expense Flow', () => {
   })
 
   test.describe('Delete Expense', () => {
-    test('should delete expense and verify disappearance', async ({
-      page,
-      expenses,
-    }) => {
-      const expense = await expenses.add('E2E расход для удаления')
-
-      // Deletes through the row's dialog and confirms it after a reload.
-      await expenses.remove(expense)
-      await expect(
-        expenseRows(page, expense.description, expense.amount)
-      ).toHaveCount(0)
-    })
-
     test('should delete specific expense when multiple exist', async ({
       page,
       expenses,

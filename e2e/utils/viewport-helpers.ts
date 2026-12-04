@@ -54,27 +54,6 @@ export async function expectNoHorizontalScroll(page: Page): Promise<void> {
 }
 
 /**
- * Verifies minimum touch target size for interactive elements
- * Default minimum is 44x44px per accessibility guidelines
- */
-export async function expectMinimumTouchTarget(
-  page: Page,
-  selector: string,
-  minSize = 44
-): Promise<void> {
-  const element = page.locator(selector).first()
-  await expect(element).toBeVisible()
-
-  const box = await element.boundingBox()
-  expect(box).not.toBeNull()
-
-  if (box) {
-    expect(box.width).toBeGreaterThanOrEqual(minSize)
-    expect(box.height).toBeGreaterThanOrEqual(minSize)
-  }
-}
-
-/**
  * Verifies expected number of visible columns in grid layout.
  * Counts columns geometrically from the actual placement of the widget
  * cards inside `data-grid-container`, for every layout:
@@ -181,30 +160,6 @@ async function readGridLayout(
 }
 
 /**
- * Verifies element has proper spacing (matches Tailwind scale)
- * Tests adherence to 4px spacing grid
- */
-export async function expectTailwindSpacing(
-  page: Page,
-  selector: string,
-  property: 'padding' | 'margin',
-  expectedRem: number
-): Promise<void> {
-  const element = page.locator(selector).first()
-  await expect(element).toBeVisible()
-
-  const value = await element.evaluate((el, prop) => {
-    const computed = window.getComputedStyle(el)
-    const propName = prop === 'padding' ? 'paddingTop' : 'marginTop'
-    return parseFloat(computed[propName as keyof CSSStyleDeclaration] as string)
-  }, property)
-
-  // Convert rem to px (assuming 16px base)
-  const expectedPx = expectedRem * 16
-  expect(value).toBeCloseTo(expectedPx, 1) // Allow 1px tolerance
-}
-
-/**
  * Verifies widget is visible and has correct layout on current viewport
  */
 export async function expectWidgetVisible(
@@ -212,45 +167,4 @@ export async function expectWidgetVisible(
   widgetTitle: string
 ): Promise<void> {
   await expect(page.getByText(widgetTitle, { exact: true })).toBeVisible()
-}
-
-/**
- * Gets current viewport dimensions from page
- */
-export async function getViewportSize(page: Page): Promise<{
-  width: number
-  height: number
-}> {
-  return await page.evaluate(() => ({
-    width: window.innerWidth,
-    height: window.innerHeight,
-  }))
-}
-
-/**
- * Verifies all interactive elements have focus-visible styles
- * Tests keyboard navigation accessibility
- */
-export async function expectFocusVisible(
-  page: Page,
-  selector: string
-): Promise<void> {
-  const element = page.locator(selector).first()
-  await expect(element).toBeVisible()
-
-  // Focus the element via keyboard
-  await element.focus()
-
-  // Verify focus-visible ring appears
-  const hasFocusRing = await element.evaluate((el) => {
-    const computed = window.getComputedStyle(el)
-    // Check for ring or outline
-    return (
-      computed.outline !== 'none' ||
-      computed.boxShadow.includes('ring') ||
-      computed.boxShadow !== 'none'
-    )
-  })
-
-  expect(hasFocusRing).toBe(true)
 }
