@@ -20,4 +20,4 @@
 
 ## 4. Правки владельца
 
-- [ ] 4.1 Один worker и chromium для локального e2e в `playwright.config.ts` и скрипте `test:e2e` в `package.json`; правка `e2e/README.md`.
+- [ ] 4.1 Один worker и chromium для локального e2e в `playwright.config.ts` и скрипте `test:e2e` в `package.json`; правка `e2e/README.md`. Не сделано в этом change: `playwright.config.ts` защищён, правку вносит владелец отдельным PR.
