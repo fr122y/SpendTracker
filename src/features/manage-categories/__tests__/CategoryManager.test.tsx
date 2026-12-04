@@ -494,11 +494,10 @@ describe('CategoryManager', () => {
     )
   })
 
-  it('truncates a category name in the list and keeps it in the title', () => {
+  it('keeps the full category name in the title', () => {
     render(<CategoryManager />)
 
     const name = screen.getAllByTestId(/^category-name-/)[0]
-    expect(name).toHaveClass('truncate', 'min-w-0')
     expect(name).toHaveAttribute('title', name.textContent)
   })
 

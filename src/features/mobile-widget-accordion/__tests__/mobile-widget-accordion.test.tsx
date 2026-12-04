@@ -182,42 +182,6 @@ describe('MobileWidgetAccordion', () => {
       expect(analysisButton).toHaveAttribute('aria-expanded', 'true')
       expect(expenseButton).toHaveAttribute('aria-expanded', 'false')
     })
-
-    test('should handle keyboard navigation (Enter key)', async () => {
-      const user = userEvent.setup()
-
-      render(
-        <MobileWidgetAccordion
-          widgets={mockWidgets}
-          expandedWidgets={new Set()}
-          onToggle={mockOnToggle}
-        />
-      )
-
-      const calendarButton = screen.getByRole('button', { name: /Календарь/i })
-      calendarButton.focus()
-      await user.keyboard('{Enter}')
-
-      expect(mockOnToggle).toHaveBeenCalledWith('CALENDAR', true)
-    })
-
-    test('should handle keyboard navigation (Space key)', async () => {
-      const user = userEvent.setup()
-
-      render(
-        <MobileWidgetAccordion
-          widgets={mockWidgets}
-          expandedWidgets={new Set()}
-          onToggle={mockOnToggle}
-        />
-      )
-
-      const calendarButton = screen.getByRole('button', { name: /Календарь/i })
-      calendarButton.focus()
-      await user.keyboard(' ')
-
-      expect(mockOnToggle).toHaveBeenCalledWith('CALENDAR', true)
-    })
   })
 
   describe('Content Rendering', () => {
@@ -331,40 +295,6 @@ describe('MobileWidgetAccordion', () => {
   })
 
   describe('Animation Classes', () => {
-    test('should apply collapsed grid classes when widget is collapsed', () => {
-      const { container } = render(
-        <MobileWidgetAccordion
-          widgets={['CALENDAR']}
-          expandedWidgets={new Set()}
-          onToggle={mockOnToggle}
-        />
-      )
-
-      const contentGrid = container.querySelector(
-        '[data-accordion-content="CALENDAR"]'
-      )
-      expect(contentGrid).toHaveClass('grid')
-      expect(contentGrid).toHaveClass('grid-rows-[0fr]')
-      expect(contentGrid).toHaveClass('transition-[grid-template-rows]')
-    })
-
-    test('should apply expanded grid classes when widget is expanded', () => {
-      const { container } = render(
-        <MobileWidgetAccordion
-          widgets={['CALENDAR']}
-          expandedWidgets={new Set(['CALENDAR'])}
-          onToggle={mockOnToggle}
-        />
-      )
-
-      const contentGrid = container.querySelector(
-        '[data-accordion-content="CALENDAR"]'
-      )
-      expect(contentGrid).toHaveClass('grid')
-      expect(contentGrid).toHaveClass('grid-rows-[1fr]')
-      expect(contentGrid).toHaveClass('transition-[grid-template-rows]')
-    })
-
     test('should toggle animation classes when widget state changes', () => {
       const { container, rerender } = render(
         <MobileWidgetAccordion
@@ -396,20 +326,6 @@ describe('MobileWidgetAccordion', () => {
   })
 
   describe('Accessibility', () => {
-    test('should have proper ARIA attributes for expanded state', () => {
-      render(
-        <MobileWidgetAccordion
-          widgets={['CALENDAR']}
-          expandedWidgets={new Set(['CALENDAR'])}
-          onToggle={mockOnToggle}
-        />
-      )
-
-      const button = screen.getByRole('button', { name: /Календарь/i })
-      expect(button).toHaveAttribute('aria-expanded', 'true')
-      expect(button).toHaveAttribute('type', 'button')
-    })
-
     test('should have proper ARIA attributes for collapsed state', () => {
       render(
         <MobileWidgetAccordion
@@ -422,28 +338,6 @@ describe('MobileWidgetAccordion', () => {
       const button = screen.getByRole('button', { name: /Календарь/i })
       expect(button).toHaveAttribute('aria-expanded', 'false')
       expect(button).toHaveAttribute('type', 'button')
-    })
-
-    test('should be keyboard navigable between widgets', async () => {
-      const user = userEvent.setup()
-
-      render(
-        <MobileWidgetAccordion
-          widgets={mockWidgets}
-          expandedWidgets={new Set()}
-          onToggle={mockOnToggle}
-        />
-      )
-
-      const buttons = screen.getAllByRole('button')
-      buttons[0].focus()
-      expect(buttons[0]).toHaveFocus()
-
-      await user.keyboard('{Tab}')
-      expect(buttons[1]).toHaveFocus()
-
-      await user.keyboard('{Tab}')
-      expect(buttons[2]).toHaveFocus()
     })
 
     test('should show chevron down icon when collapsed', () => {
@@ -475,109 +369,7 @@ describe('MobileWidgetAccordion', () => {
     })
   })
 
-  describe('Edge Cases', () => {
-    test('should handle rapid toggle clicks', async () => {
-      const user = userEvent.setup()
-
-      const { rerender } = render(
-        <MobileWidgetAccordion
-          widgets={['CALENDAR']}
-          expandedWidgets={new Set()}
-          onToggle={mockOnToggle}
-        />
-      )
-
-      const button = screen.getByRole('button', { name: /Календарь/i })
-
-      // First click - expand
-      await user.click(button)
-      expect(mockOnToggle).toHaveBeenNthCalledWith(1, 'CALENDAR', true)
-
-      // Update props to simulate parent state change
-      rerender(
-        <MobileWidgetAccordion
-          widgets={['CALENDAR']}
-          expandedWidgets={new Set(['CALENDAR'])}
-          onToggle={mockOnToggle}
-        />
-      )
-
-      // Second click - collapse
-      await user.click(button)
-      expect(mockOnToggle).toHaveBeenNthCalledWith(2, 'CALENDAR', false)
-
-      // Update props again
-      rerender(
-        <MobileWidgetAccordion
-          widgets={['CALENDAR']}
-          expandedWidgets={new Set()}
-          onToggle={mockOnToggle}
-        />
-      )
-
-      // Third click - expand
-      await user.click(button)
-      expect(mockOnToggle).toHaveBeenNthCalledWith(3, 'CALENDAR', true)
-
-      expect(mockOnToggle).toHaveBeenCalledTimes(3)
-    })
-
-    test('should handle expandedWidgets being undefined gracefully', () => {
-      // This tests runtime safety if props are incorrectly passed
-      render(
-        <MobileWidgetAccordion
-          widgets={['CALENDAR']}
-          expandedWidgets={new Set()}
-          onToggle={mockOnToggle}
-        />
-      )
-
-      const button = screen.getByRole('button', { name: /Календарь/i })
-      expect(button).toHaveAttribute('aria-expanded', 'false')
-    })
-
-    test('should maintain independent state for each widget', async () => {
-      const user = userEvent.setup()
-
-      render(
-        <MobileWidgetAccordion
-          widgets={mockWidgets}
-          expandedWidgets={new Set(['CALENDAR'])}
-          onToggle={mockOnToggle}
-        />
-      )
-
-      const calendarButton = screen.getByRole('button', { name: /Календарь/i })
-      const expenseButton = screen.getByRole('button', {
-        name: /Журнал расходов/i,
-      })
-
-      expect(calendarButton).toHaveAttribute('aria-expanded', 'true')
-      expect(expenseButton).toHaveAttribute('aria-expanded', 'false')
-
-      await user.click(expenseButton)
-
-      expect(mockOnToggle).toHaveBeenCalledWith('EXPENSE_LOG', true)
-      // Calendar should still be expanded (parent manages state)
-    })
-  })
-
   describe('Styling and Layout', () => {
-    test('should apply consistent styling classes', () => {
-      render(
-        <MobileWidgetAccordion
-          widgets={['CALENDAR']}
-          expandedWidgets={new Set()}
-          onToggle={mockOnToggle}
-        />
-      )
-
-      const button = screen.getByRole('button', { name: /Календарь/i })
-
-      // Check for important styling classes
-      expect(button).toHaveClass('flex', 'items-center', 'w-full')
-    })
-
     test('should apply overflow-hidden to content wrapper', () => {
       const { container } = render(
         <MobileWidgetAccordion

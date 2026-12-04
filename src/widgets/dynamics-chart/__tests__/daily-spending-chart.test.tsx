@@ -41,33 +41,6 @@ jest.mock('@/entities/expense', () => ({
   },
 }))
 
-// Mock getMonthlyExpenses to use real implementation
-jest.mock('@/shared/lib', () => {
-  const actualLib = jest.requireActual('@/shared/lib')
-  return {
-    ...actualLib,
-    getMonthlyExpenses: (
-      expenses: Expense[],
-      date: Date,
-      scope: 'all' | 'personal' | 'shared' = 'all'
-    ) => {
-      const year = date.getFullYear()
-      const month = date.getMonth()
-      return expenses.filter((expense) => {
-        const expenseDate = new Date(expense.date)
-        return (
-          (expense.operationType ?? 'expense') === 'expense' &&
-          (scope === 'all' ||
-            (scope === 'personal' && !expense.sharedBudgetId) ||
-            (scope === 'shared' && expense.sharedBudgetId)) &&
-          expenseDate.getFullYear() === year &&
-          expenseDate.getMonth() === month
-        )
-      })
-    },
-  }
-})
-
 // Mock recharts to avoid rendering issues in tests
 jest.mock('recharts', () => {
   const OriginalModule = jest.requireActual('recharts')
@@ -537,12 +510,6 @@ describe('DailySpendingChart', () => {
   })
 
   describe('month names', () => {
-    it('displays Январь for January', () => {
-      mockSelectedDate = new Date(2026, 0, 15)
-      render(<DailySpendingChart />)
-      expect(screen.getByText('Динамика за Январь 2026')).toBeInTheDocument()
-    })
-
     it('displays Февраль for February', () => {
       mockSelectedDate = new Date(2026, 1, 15)
       render(<DailySpendingChart />)

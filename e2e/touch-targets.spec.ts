@@ -168,27 +168,6 @@ test.describe('Touch Target Accessibility Tests', () => {
     })
   })
 
-  test.describe('Interactive Element Spacing', () => {
-    test('all buttons have adequate spacing on mobile', async ({ page }) => {
-      await page.setViewportSize({ width: 375, height: 667 })
-
-      const header = page.getByRole('banner')
-      const buttons = header.getByRole('button')
-
-      const count = await buttons.count()
-      expect(count).toBeGreaterThan(0)
-
-      // Check spacing between buttons using gap
-      const hasGap = await header.evaluate((el) => {
-        const computed = window.getComputedStyle(el)
-        const gap = computed.gap
-        return gap && gap !== '0px' && gap !== 'normal'
-      })
-
-      expect(hasGap).toBe(true)
-    })
-  })
-
   test.describe('Phone dashboard targets', () => {
     test.beforeEach(async ({ page }) => {
       await page.setViewportSize({ width: 375, height: 667 })

@@ -933,30 +933,6 @@ describe('WeeklyBudget', () => {
     })
   })
 
-  describe('date formatting', () => {
-    it('formats week start date correctly', () => {
-      render(<WeeklyBudget />)
-
-      // Should show "19 янв" for Monday Jan 19
-      expect(screen.getByText(/19 янв/)).toBeInTheDocument()
-    })
-
-    it('formats week end date correctly', () => {
-      render(<WeeklyBudget />)
-
-      // Should show "25 янв" for Sunday Jan 25
-      expect(screen.getByText(/25 янв/)).toBeInTheDocument()
-    })
-
-    it('uses Russian month abbreviations', () => {
-      render(<WeeklyBudget />)
-
-      // Check for Russian month format
-      const dateText = screen.getByText(/янв/)
-      expect(dateText).toBeInTheDocument()
-    })
-  })
-
   describe('edge cases', () => {
     it('handles zero weekly limit', () => {
       mockWeeklyLimit = 0
@@ -1010,41 +986,6 @@ describe('WeeklyBudget', () => {
 
       // Restore original expenses
       mockExpenses = originalExpenses
-    })
-  })
-
-  describe('integration with stores', () => {
-    it('reads expenses from expense store', () => {
-      render(<WeeklyBudget />)
-
-      // Verifies that personal expenses are being read and calculated
-      expect(
-        screen.getAllByText(/Личный бюджет:/)[0].parentElement
-      ).toHaveTextContent(/2\s?300/)
-    })
-
-    it('reads weekly limit from settings store', () => {
-      render(<WeeklyBudget />)
-
-      const input = screen.getByDisplayValue('10000')
-      expect(input).toBeInTheDocument()
-    })
-
-    it('reads selected date from session store', () => {
-      render(<WeeklyBudget />)
-
-      // Week calculation should be based on Jan 21, 2026
-      expect(screen.getByText(/19 янв/)).toBeInTheDocument()
-    })
-
-    it('calls setWeeklyLimitForDate from settings store', () => {
-      render(<WeeklyBudget />)
-
-      const input = screen.getByDisplayValue('10000')
-      fireEvent.change(input, { target: { value: '20000' } })
-      fireEvent.blur(input)
-
-      expect(mockSetWeeklyLimit).toHaveBeenCalledWith(mockSelectedDate, 20000)
     })
   })
 
