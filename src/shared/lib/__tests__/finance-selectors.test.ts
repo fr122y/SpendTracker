@@ -144,10 +144,6 @@ describe('getMonthlyExpenses', () => {
 })
 
 describe('month boundaries', () => {
-  // A date-only string such as '2026-02-01' is parsed as UTC midnight, while
-  // getMonthlyExpenses reads the local month, so west of UTC it lands on the
-  // previous day. The fixtures carry a local midnight time instead, which
-  // keeps these month checks the same in every machine time zone.
   const boundaryExpense = (
     id: string,
     date: string,
@@ -156,7 +152,7 @@ describe('month boundaries', () => {
     id,
     description: id,
     amount,
-    date: `${date}T00:00:00`,
+    date,
     category: id,
     emoji: '🧾',
   })
@@ -210,6 +206,55 @@ describe('month boundaries', () => {
     expect(getCategoryStats(expenses, new Date(2024, 1, 10))).toMatchObject([
       { name: 'feb-29', value: 400, percent: 100 },
     ])
+  })
+
+  describe('west of Greenwich', () => {
+    // Jest cannot change the time zone of a running process, so the local
+    // date getters are moved to a clock five hours behind UTC, as in New York
+    // in winter. There a date-only string parsed as UTC midnight reads as the
+    // evening of the day before.
+    beforeEach(() => {
+      const behindUtc = (date: Date) =>
+        new Date(date.getTime() - 5 * 60 * 60 * 1000)
+
+      jest.spyOn(Date.prototype, 'getFullYear').mockImplementation(function (
+        this: Date
+      ) {
+        return behindUtc(this).getUTCFullYear()
+      })
+      jest.spyOn(Date.prototype, 'getMonth').mockImplementation(function (
+        this: Date
+      ) {
+        return behindUtc(this).getUTCMonth()
+      })
+      jest.spyOn(Date.prototype, 'getDate').mockImplementation(function (
+        this: Date
+      ) {
+        return behindUtc(this).getUTCDate()
+      })
+    })
+
+    afterEach(() => {
+      jest.restoreAllMocks()
+    })
+
+    it('keeps an expense on the first of the month in that month', () => {
+      const expenses: Expense[] = [
+        boundaryExpense('jan-31', '2026-01-31'),
+        boundaryExpense('feb-01', '2026-02-01', 300),
+        boundaryExpense('feb-28', '2026-02-28'),
+        boundaryExpense('mar-01', '2026-03-01'),
+      ]
+      const selectedDate = new Date(2026, 1, 15)
+
+      expect(
+        getMonthlyExpenses(expenses, selectedDate).map((expense) => expense.id)
+      ).toEqual(['feb-01', 'feb-28'])
+      expect(getCategoryStats(expenses, selectedDate)).toMatchObject([
+        { name: 'feb-01', value: 300, percent: 75 },
+        { name: 'feb-28', value: 100, percent: 25 },
+      ])
+    })
   })
 })
 
