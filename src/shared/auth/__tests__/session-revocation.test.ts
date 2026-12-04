@@ -52,7 +52,7 @@ import {
   withSessionCheck,
 } from '../session-revocation'
 
-import type { JWT } from '@auth/core/jwt'
+import type { JWT } from 'next-auth/jwt'
 
 const capturedConfig = (NextAuth as unknown as jest.Mock).mock
   .calls[0][0] as CapturedConfig
