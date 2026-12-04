@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -571,6 +572,56 @@ describe('PocketsSection', () => {
         operationType: 'pocket_transfer',
       })
     )
+  })
+
+  /** Sends the purchase «Обед» with «Еда» chosen by hand. */
+  function submitManualCategoryPurchase() {
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить покупку' }))
+    fireEvent.change(screen.getByLabelText('Комментарий'), {
+      target: { value: 'Обед' },
+    })
+    fireEvent.blur(screen.getByLabelText('Комментарий'))
+    fireEvent.change(screen.getByLabelText('Сумма'), {
+      target: { value: '450' },
+    })
+    fireEvent.change(screen.getByLabelText('Категория покупки'), {
+      target: { value: 'food' },
+    })
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Добавить покупку' }).at(-1)!
+    )
+  }
+
+  it('saves the rule for a manual category only after the purchase is saved', async () => {
+    let finishSave: () => void = () => undefined
+    mockAddExpense.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishSave = resolve
+      })
+    )
+    render(<PocketsSection />)
+
+    submitManualCategoryPurchase()
+
+    await waitFor(() => expect(mockAddExpense).toHaveBeenCalledTimes(1))
+    expect(mockSaveMapping).not.toHaveBeenCalled()
+
+    await act(async () => finishSave())
+
+    await waitFor(() =>
+      expect(mockSaveMapping).toHaveBeenCalledWith('Обед', 'food')
+    )
+  })
+
+  it('saves no rule for a manual category when the purchase is rejected', async () => {
+    mockAddExpense.mockRejectedValueOnce(new Error('save failed'))
+    render(<PocketsSection />)
+
+    submitManualCategoryPurchase()
+
+    await waitFor(() => expect(mockAddExpense).toHaveBeenCalledTimes(1))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(mockSaveMapping).not.toHaveBeenCalled()
   })
 
   it('shows an automatic category suggestion with a deliberate override', async () => {
